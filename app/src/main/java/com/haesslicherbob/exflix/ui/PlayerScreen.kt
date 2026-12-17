@@ -30,7 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -343,8 +345,8 @@ fun PlayerScreen(id: String, restart: Boolean) {
             subtitleView?.setStyle(CaptionStyleCompat(AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT,
                 CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK, null))
         } }, Modifier.fillMaxSize().focusProperties { canFocus = false }, onRelease = { it.player = null },
-            // Untertitel weichen den Bedienelementen nach oben aus.
-            update = { it.subtitleView?.setBottomPaddingFraction(if (visible) .24f else .07f) })
+            // Untertitel weichen den Bedienelementen aus. Ihre Zeile steht fest in der Datei, daher rückt die ganze Ebene hoch.
+            update = { it.subtitleView?.translationY = -it.height * (if (visible) .22f else .03f) })
 
         if (visible && state.error == null) Controls(state, play, bar, { onBar = it }) { kind, from -> opener.value = from; menu = kind }
         state.status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
@@ -415,6 +417,7 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
     }
 }
 
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> Unit) {
     val info = state.info ?: return
@@ -426,7 +429,8 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
         listOf(Triple("Untertitel", false, null), Triple("Aus", state.subtitle == null) { state.chooseSubtitle(null) }) +
         info.subtitleTracks.map { t -> Triple(t.label, t.index == state.subtitle) { state.chooseSubtitle(t) } }
     val first = entries.indexOfFirst { it.second }.takeIf { it >= 0 } ?: 1
-    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner).padding(1.2.u)) {
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+        .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
         items(entries.size) { n ->
             val (text, selected, pick) = entries[n]
             if (pick == null) Heading(text, Modifier.padding(1.2.u, .8.u))

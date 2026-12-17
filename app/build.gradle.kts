@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,8 +12,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Kennung der bisherigen App (0.1.x): Exflix installiert sich als Update darüber.
-        applicationId = "com.haesslicherbob.jellyfinnetflixtv"
+        applicationId = "com.haesslicherbob.exflix"
         minSdk = 23
         targetSdk = 35
         versionCode = 10
@@ -19,17 +20,18 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"http://192.168.1.110:8090\"")
     }
 
-    // Schlüssel der bisherigen App, liegt nicht im Git. Ohne ihn baut Gradle mit dem eigenen Debug-Schlüssel.
-    val stable = rootProject.file("keystore.jks")
-    if (stable.exists()) signingConfigs.create("stable") {
-        storeFile = stable
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
+    // Eigener Schlüssel außerhalb des Projekts. Ohne ihn entsteht eine unsignierte Release-Datei.
+    val keys = File(System.getProperty("user.home"), "exflix-signatur")
+    val signing = Properties().apply { File(keys, "signatur.properties").takeIf { it.exists() }?.reader()?.use(::load) }
+    if (signing.containsKey("password")) signingConfigs.create("exflix") {
+        storeFile = File(keys, signing.getProperty("storeFile"))
+        storePassword = signing.getProperty("password")
+        keyAlias = signing.getProperty("keyAlias")
+        keyPassword = signing.getProperty("password")
     }
     buildTypes {
-        release { signingConfig = signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug") }
-        debug { signingConfig = signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug") }
+        release { signingConfig = signingConfigs.findByName("exflix") }
+        debug { applicationIdSuffix = ".debug" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

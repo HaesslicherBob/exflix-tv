@@ -9,3 +9,5 @@ local.properties
 keystore.jks
 *.keystore
 screenshots/
+*.p12
+signatur.properties

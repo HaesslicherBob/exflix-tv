@@ -8,8 +8,8 @@ kommen vom Server, Vertrag: `API.md` und `SCREENS.md` dort. Braucht Server 0.4.2
     source ~/exflix-werkzeuge/umgebung.sh
     ./gradlew testDebugUnitTest assembleRelease
 
-Ergebnis: `app/build/outputs/apk/release/app-release.apk`. `keystore.jks` (Schlüssel der alten App 0.1.x, nicht im Git)
-muss im Projektordner liegen, sonst lässt sich die App nicht als Update installieren.
+Ergebnis: `app/build/outputs/apk/release/app-release.apk`. Signiert wird mit dem Schlüssel aus `~/exflix-signatur`
+(nicht im Git, bitte sichern). Fehlt er, ist die Datei unsigniert und lässt sich nicht installieren.
 
 ## Aufbau
 

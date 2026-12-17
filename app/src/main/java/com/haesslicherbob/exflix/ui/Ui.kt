@@ -1,0 +1,307 @@
+package com.haesslicherbob.exflix.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.Surface
+import coil3.compose.AsyncImage
+import com.haesslicherbob.exflix.Entry
+import com.haesslicherbob.exflix.LocalApp
+import com.haesslicherbob.exflix.LocalEntry
+import com.haesslicherbob.exflix.R
+import com.haesslicherbob.exflix.data.Card
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.Title
+import kotlinx.coroutines.delay
+
+// Maße aus SCREENS.md: 1 Einheit = 1/96 der Breite = 10 dp.
+val Number.u: Dp get() = (toFloat() * 10).dp
+
+val Background = Color(0xFF101012)
+val SurfaceColor = Color(0xFF1D1D21)
+val ButtonColor = Color(0xD93C3C44)
+val TextColor = Color(0xFFF4F4F5)
+val Muted = Color(0xFFB3B3BA)
+val Accent = Color(0xFFE5383B)
+val Corner = RoundedCornerShape(5.dp)
+val SafeX = 4.8.u
+/** Linker Rand auf Bildschirmen mit Seitenmenü. */
+val MenuX = 8.4.u
+val CardWidth = 13.6.u
+
+@Composable
+fun Label(text: String, modifier: Modifier = Modifier, size: Float = 1.4f, color: Color? = null, weight: FontWeight = FontWeight.Normal,
+          lines: Int = 1, align: TextAlign = TextAlign.Start) {
+    BasicText(text, modifier, TextStyle(color = color ?: LocalContentColor.current, fontSize = (size * 10).sp, fontWeight = weight,
+        lineHeight = (size * 13.5f).sp, textAlign = align), maxLines = lines, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier, size: Float = 1.6f, lines: Int = 1) =
+    Label(text, modifier, size, TextColor, FontWeight.Bold, lines)
+
+/** Schriftzug: „ex“ im Namen ist rot. */
+@Composable
+fun Brand(name: String, size: Float = 2f) {
+    val at = name.indexOf("ex", ignoreCase = true)
+    BasicText(buildAnnotatedString {
+        append(name)
+        if (at >= 0) addStyle(SpanStyle(color = Accent), at, at + 2)
+    }, style = TextStyle(color = TextColor, fontSize = (size * 10).sp, fontWeight = FontWeight.ExtraBold), maxLines = 1)
+}
+
+@Composable
+fun Symbol(@DrawableRes icon: Int, size: Dp = 1.7.u) =
+    Image(painterResource(icon), null, Modifier.size(size), colorFilter = ColorFilter.tint(LocalContentColor.current))
+
+// ---- Fokus -------------------------------------------------------------------
+
+/** Merkt sich den Fokus unter [key] und holt ihn zurück, wenn der Bildschirm wieder erscheint. */
+fun Modifier.remembered(key: String): Modifier = composed {
+    val entry = LocalEntry.current
+    val requester = remember { FocusRequester() }
+    if (entry.restoreFocus && entry.focusKey == key) LaunchedEffect(Unit) {
+        repeat(10) { // Das Element kann noch außerhalb der Zeichenfläche liegen.
+            if (runCatching { requester.requestFocus() }.getOrDefault(false) != false) { entry.restoreFocus = false; return@LaunchedEffect }
+            delay(50)
+        }
+    }
+    focusRequester(requester).onFocusChanged { if (it.hasFocus) { entry.focusKey = key; entry.restoreFocus = false } }
+}
+
+/** Erster Fokus, auch wenn das gemerkte Element nicht mehr da ist. */
+@Composable
+fun InitialFocus(key: String, ready: Boolean = true) {
+    val entry = LocalEntry.current
+    if (entry.focusKey == null) entry.focusKey = key
+    LaunchedEffect(ready, entry.restoreFocus) {
+        if (!ready || !entry.restoreFocus) return@LaunchedEffect
+        delay(900)
+        if (entry.restoreFocus && entry.focusKey != key) { entry.restoreFocus = false; entry.focusKey = key; entry.restoreFocus = true }
+    }
+}
+
+/** Das fokussierte Element steht immer [before] hinter dem Anfang der Liste. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FocusAtStart(before: Dp, content: @Composable () -> Unit) {
+    val px = with(LocalDensity.current) { before.toPx() }
+    val spec = remember(px) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - px
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content)
+}
+
+// ---- Bausteine ---------------------------------------------------------------
+
+@Composable
+fun TvButton(text: String, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, primary: Boolean = false, selected: Boolean = false,
+             small: Boolean = false, iconOnly: Boolean = false, onClick: () -> Unit) {
+    Surface(onClick, modifier.then(if (iconOnly) Modifier.semantics { contentDescription = text } else Modifier),
+        shape = ClickableSurfaceDefaults.shape(if (iconOnly) CircleShape else Corner),
+        colors = ClickableSurfaceDefaults.colors(if (primary) Accent else ButtonColor, TextColor, Color.White, Color(0xFF111111), Color.White, Color(0xFF111111)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        border = if (selected) Border(BorderStroke(2.dp, Accent), shape = Corner).let { ClickableSurfaceDefaults.border(it, it, it) }
+                 else ClickableSurfaceDefaults.border()) {
+        if (iconOnly) Box(Modifier.size(if (small) 3.2.u else 4.4.u), Alignment.Center) { icon?.let { Symbol(it, 2.2.u) } }
+        else Row(Modifier.height(if (small) 3.u else 3.4.u).padding(horizontal = if (small) 1.3.u else 1.7.u),
+            Arrangement.spacedBy(.7.u), Alignment.CenterVertically) {
+            icon?.let { Symbol(it) }
+            Label(text, weight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Zeile eines Menüs: Haken, Text, gewählter Wert. */
+@Composable
+fun MenuItem(text: String, modifier: Modifier = Modifier, checked: Boolean? = null, value: String? = null, onClick: () -> Unit) {
+    Surface(onClick, modifier.fillMaxWidth(), shape = ClickableSurfaceDefaults.shape(Corner),
+        colors = ClickableSurfaceDefaults.colors(Color.Transparent, TextColor, Color.White, Color(0xFF111111), Color.White, Color(0xFF111111)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+        Row(Modifier.fillMaxWidth().padding(1.2.u, .8.u), Arrangement.spacedBy(1.1.u), Alignment.CenterVertically) {
+            if (checked != null) Box(Modifier.size(1.7.u).clip(RoundedCornerShape(3.dp)).background(if (checked) Accent else Color(0x66808088)))
+            Label(text, Modifier.weight(1f), weight = FontWeight.SemiBold, lines = 2)
+            if (value != null) Label(value, Modifier.weight(1f), align = TextAlign.End)
+        }
+    }
+}
+
+@Composable
+fun Picture(path: String?, width: Int, fallback: String, modifier: Modifier = Modifier) {
+    var failed by remember(path) { mutableStateOf(path == null) }
+    Box(modifier.background(SurfaceColor), Alignment.Center) {
+        if (failed) Label(fallback, Modifier.padding(.8.u), 1.2f, Muted, FontWeight.SemiBold, 4, TextAlign.Center)
+        else AsyncImage(LocalApp.current.api.image(path, width), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { failed = true })
+    }
+}
+
+/** Karte mit Bild, Balken und Marke. `poster`: Hochformat mit Angaben statt Untertitel. `text`: Beschreibung (Folgen). */
+@Composable
+fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, poster: Boolean = false, text: Boolean = false,
+             onFocus: (() -> Unit)? = null, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.width(width)) {
+        Surface(onClick, modifier.fillMaxWidth().height(if (poster) width * 1.5f else width * .5625f)
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus?.invoke() }.semantics { contentDescription = card.title },
+            shape = ClickableSurfaceDefaults.shape(Corner),
+            colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, SurfaceColor, TextColor),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Corner))) {
+            Picture(if (poster) card.images.poster ?: card.images.card else card.images.card, if (poster) 260 else 400, card.title, Modifier.fillMaxSize())
+            val badge = card.badge ?: "Gesehen".takeIf { card.played && card.progress == null }
+            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1f)
+            if ((card.progress ?: 0f) > 0f) Progress(card.progress!!, Modifier.align(Alignment.BottomCenter).padding(.6.u))
+        }
+        Spacer(Modifier.height(.7.u))
+        Label(card.title, size = 1.2f, color = if (focused) TextColor else Muted)
+        val below = if (text) card.overview else if (poster) card.meta.joinToString(" · ") else card.subtitle ?: card.progressText
+        if (below != null) Label(below, size = 1.1f, color = Muted, lines = if (text) 3 else 1)
+    }
+}
+
+@Composable
+fun Progress(share: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x59FFFFFF))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f)).background(Accent))
+    }
+}
+
+/** Überschrift und waagerechte Zeile. Das fokussierte Element rollt an den linken Rand. */
+@Composable
+fun CardRow(id: String, title: String?, left: Dp = MenuX, gap: Dp = 1.1.u, content: LazyListScope.() -> Unit) {
+    val state = LocalEntry.current.keep("row:$id") { LazyListState() }
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) Heading(title, Modifier.padding(start = left, top = .4.u))
+        FocusAtStart(left) {
+            LazyRow(Modifier.fillMaxWidth().focusRestorer(), state, PaddingValues(left, .9.u, SafeX, .8.u),
+                horizontalArrangement = Arrangement.spacedBy(gap), content = content)
+        }
+    }
+}
+
+@Composable
+fun TitleRow(id: String, title: String, cards: List<Card>, left: Dp = MenuX, onFocus: ((Card) -> Unit)? = null, onClick: (Card) -> Unit) =
+    CardRow(id, title, left) {
+        itemsIndexed(cards, { n, c -> "$n:${c.id}" }) { _, c ->
+            CardView(c, Modifier.remembered("$id:${c.id}"), onFocus = onFocus?.let { { it(c) } }) { onClick(c) }
+        }
+    }
+
+/** Logo (sonst Text), Angaben und Beschreibung. */
+@Composable
+fun TitleText(title: Title, modifier: Modifier = Modifier, logoHeight: Dp, logoWidth: Dp, size: Float, lines: Int, between: @Composable () -> Unit = {}) {
+    var noLogo by remember(title.id) { mutableStateOf(title.images.logo == null) }
+    Column(modifier) {
+        if (noLogo) Heading(title.title, size = size, lines = if (lines > 2) 2 else 1)
+        else AsyncImage(LocalApp.current.api.image(title.images.logo, 520), title.title, Modifier.height(logoHeight).width(logoWidth),
+            alignment = Alignment.BottomStart, contentScale = ContentScale.Fit, onError = { noLogo = true })
+        Spacer(Modifier.height(.6.u))
+        Label((listOfNotNull(title.subtitle) + title.meta + listOfNotNull(title.progressText)).joinToString("    "), color = Muted, weight = FontWeight.SemiBold)
+        between()
+        Spacer(Modifier.height(.4.u))
+        Label(title.overview ?: if (lines > 2) "Keine Beschreibung vorhanden." else "", color = TextColor, lines = lines)
+    }
+}
+
+// ---- Laden -------------------------------------------------------------------
+
+class Loaded<T : Any> {
+    var value by mutableStateOf<T?>(null)
+    var error by mutableStateOf<String?>(null)
+    var attempt by mutableStateOf(0)
+}
+
+/** Lädt Daten und behält sie im Stapel. Beim Zurückkehren steht der alte Stand sofort da und wird im Hintergrund erneuert. */
+@Composable
+fun <T : Any> loaded(key: String, entry: Entry = LocalEntry.current, load: suspend () -> T): Loaded<T> {
+    val state = entry.keep("data:$key") { Loaded<T>() }
+    LaunchedEffect(key, state.attempt) {
+        while (true) {
+            try {
+                state.value = load()
+                state.error = null
+            } catch (e: ApiError) {
+                if (state.value == null) state.error = e.message
+                if (e.status == 503) { delay(4_000); continue } // Server bereitet die Startseite vor
+            }
+            break
+        }
+    }
+    return state
+}
+
+@Composable
+fun <T : Any> Content(state: Loaded<T>, content: @Composable (T) -> Unit) {
+    val value = state.value
+    if (value != null) content(value)
+    else Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Heading(state.error ?: "Wird geladen …", size = if (state.error != null) 2f else 1.6f)
+        if (state.error != null) {
+            val requester = remember { FocusRequester() }
+            Spacer(Modifier.height(2.u))
+            TvButton("Erneut versuchen", Modifier.focusRequester(requester), R.drawable.ic_restart) { state.error = null; state.attempt++ }
+            LaunchedEffect(Unit) { requester.requestFocus() }
+        }
+    }
+}

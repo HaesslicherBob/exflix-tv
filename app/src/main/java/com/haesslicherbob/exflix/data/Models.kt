@@ -1,0 +1,99 @@
+package com.haesslicherbob.exflix.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// Vertrag: API.md im Backend. Texte kommen fertig vom Server und werden unverändert angezeigt.
+
+@Serializable data class Status(val name: String = "Exflix", val version: String, val ready: Boolean)
+
+@Serializable data class Profile(
+    val id: String, val name: String, val initial: String, val color: String, val avatar: String? = null)
+
+@Serializable data class Images(
+    val card: String? = null, val poster: String? = null, val backdrop: String? = null, val logo: String? = null)
+
+/** Was eine Karte und der große Titel brauchen. [Detail] hat dieselben Felder. */
+interface Title {
+    val id: String
+    val title: String
+    val subtitle: String?
+    val overview: String?
+    val meta: List<String>
+    val images: Images
+    val progressText: String?
+}
+
+@Serializable data class Card(
+    override val id: String, val type: String, override val title: String, override val subtitle: String? = null,
+    override val overview: String? = null, override val meta: List<String> = emptyList(),
+    override val images: Images = Images(),
+    @SerialName("position_ms") val positionMs: Long = 0, val progress: Float? = null,
+    @SerialName("progress_text") override val progressText: String? = null,
+    val played: Boolean = false, val favorite: Boolean = false, val badge: String? = null,
+    @SerialName("play_label") val playLabel: String = "Abspielen") : Title
+
+@Serializable data class Row(val id: String, val title: String, val items: List<Card>)
+
+/** Startseite; bei Themenseiten (Filme, Serien) sind auch die hinteren Felder gefüllt. */
+@Serializable data class Home(
+    val hero: Card? = null, val rows: List<Row>, @SerialName("all_label") val allLabel: String? = null,
+    val genre: String? = null, val genres: List<String> = emptyList(), val message: String? = null)
+
+@Serializable data class RowList(val rows: List<Row>, val message: String? = null)
+@Serializable data class ItemList(val items: List<Card>, val message: String? = null)
+
+@Serializable data class Option(val id: String, val label: String)
+@Serializable data class Sort(val id: String, val label: String, @SerialName("default_order") val defaultOrder: String)
+@Serializable data class Filter(
+    val id: String, val label: String, val multi: Boolean = false, val searchable: Boolean = false,
+    val options: List<Option> = emptyList())
+@Serializable data class LibraryOptions(
+    val title: String, val sorts: List<Sort>, val filters: List<Filter>, val letters: List<String>)
+@Serializable data class LibraryPage(
+    val items: List<Card>, val total: Int, @SerialName("total_text") val totalText: String,
+    @SerialName("next_start") val nextStart: Int? = null, val message: String? = null)
+
+@Serializable data class FlagRequest(@SerialName("profile_id") val profileId: String, val on: Boolean)
+@Serializable data class Flags(
+    val favorite: Boolean, @SerialName("favorite_label") val favoriteLabel: String,
+    val played: Boolean, @SerialName("played_label") val playedLabel: String)
+
+@Serializable data class Person(val id: String, val name: String, val role: String? = null, val image: String? = null)
+@Serializable data class Season(val id: String, val title: String, val played: Boolean = false)
+@Serializable data class Detail(
+    override val id: String, override val title: String, override val subtitle: String? = null,
+    override val overview: String? = null, override val meta: List<String> = emptyList(),
+    val genres: List<String> = emptyList(), override val images: Images = Images(),
+    @SerialName("position_ms") val positionMs: Long = 0, val progress: Float? = null,
+    @SerialName("progress_text") override val progressText: String? = null,
+    val favorite: Boolean = false, val played: Boolean = false,
+    @SerialName("play_label") val playLabel: String = "Abspielen",
+    val facts: List<String> = emptyList(), val cast: List<Person> = emptyList(), val seasons: List<Season> = emptyList(),
+    @SerialName("selected_season_id") val selectedSeasonId: String? = null,
+    @SerialName("play_item_id") val playItemId: String? = null, @SerialName("play_hint") val playHint: String? = null,
+    @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "") : Title
+@Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
+
+@Serializable data class ClientCaps(
+    val containers: List<String>, @SerialName("video_codecs") val videoCodecs: List<String>,
+    @SerialName("audio_codecs") val audioCodecs: List<String>, @SerialName("max_bitrate") val maxBitrate: Int)
+@Serializable data class PlaybackRequest(
+    @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
+    @SerialName("start_ms") val startMs: Long? = null, @SerialName("version_id") val versionId: String? = null,
+    @SerialName("audio_index") val audioIndex: Int? = null, @SerialName("subtitle_index") val subtitleIndex: Int? = null,
+    val client: ClientCaps)
+@Serializable data class Track(val index: Int, val label: String, val selected: Boolean = false, val url: String? = null)
+@Serializable data class Version(val id: String, val label: String, val selected: Boolean = false)
+@Serializable data class Playback(
+    @SerialName("item_id") val itemId: String, @SerialName("session_id") val sessionId: String,
+    val title: String, val subtitle: String? = null, val mode: String, val url: String,
+    @SerialName("start_ms") val startMs: Long, @SerialName("duration_ms") val durationMs: Long? = null,
+    val versions: List<Version> = emptyList(), @SerialName("audio_tracks") val audioTracks: List<Track> = emptyList(),
+    @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null,
+    @SerialName("report_interval_ms") val reportIntervalMs: Long = 10_000,
+    @SerialName("seek_step_ms") val seekStepMs: Long = 10_000)
+@Serializable data class ProgressRequest(
+    @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
+    @SerialName("session_id") val sessionId: String, val event: String,
+    @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?)

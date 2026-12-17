@@ -1,0 +1,410 @@
+package com.haesslicherbob.exflix.ui
+
+import android.net.Uri
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.haesslicherbob.exflix.App
+import com.haesslicherbob.exflix.LocalApp
+import com.haesslicherbob.exflix.R
+import com.haesslicherbob.exflix.Screen
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.Playback
+import com.haesslicherbob.exflix.data.PlaybackRequest
+import com.haesslicherbob.exflix.data.ProgressRequest
+import com.haesslicherbob.exflix.data.Track
+import com.haesslicherbob.exflix.deviceCaps
+import com.haesslicherbob.exflix.safeCaps
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+private const val HIDE_AFTER = 4_000L
+private const val NEXT_BEFORE_END = 25_000L
+
+/** Spielt einen Titel ab und meldet den Stand. Was gespielt wird, handelt der Server aus. */
+@OptIn(UnstableApi::class)
+class PlayerState(context: android.content.Context, private val app: App, private val id: String, private val scope: CoroutineScope,
+                  private val leave: () -> Unit, private val playNext: (String) -> Unit) {
+    private val caps = deviceCaps(context)
+    val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        // Der Server prüft eine Quelle beim ersten Mal, das kann dauern.
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(90_000)))
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_500, 4_000).build())
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .build()
+
+    var info by mutableStateOf<Playback?>(null)
+    var status by mutableStateOf<String?>("Wird geladen …")
+    var error by mutableStateOf<String?>(null)
+    var playing by mutableStateOf(false)
+    var position by mutableStateOf(0L)
+    var audio by mutableStateOf<Int?>(null)
+    var subtitle by mutableStateOf<Int?>(null)
+    private var target: Long? = null
+    private var started = false
+    private var safe = false
+    private var loading: Job? = null
+    private var seeking: Job? = null
+    private var reporting: Job? = null
+
+    val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (isPlaying && !started) {
+                    started = true
+                    report("start")
+                    reporting = scope.launch {
+                        while (isActive) { delay(info?.reportIntervalMs ?: 10_000); if (player.isPlaying) report("progress") }
+                    }
+                } else if (!isPlaying && started && !player.playWhenReady) report("progress")
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                when (state) {
+                    Player.STATE_READY -> status = null
+                    Player.STATE_BUFFERING -> if (status == null) status = ""
+                    Player.STATE_ENDED -> info?.next?.let { playNext(it.id) } ?: leave()
+                }
+            }
+
+            override fun onPlayerError(e: PlaybackException) {
+                val at = now()
+                // Das Gerät kann die Datei doch nicht: einmal umgewandelt anfordern.
+                if (!safe && e.errorCode !in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..2999) { safe = true; load(at, info?.versions?.find { it.selected }?.id) }
+                else fail("Die Wiedergabe ist fehlgeschlagen.", at)
+            }
+        })
+        scope.launch { while (isActive) { if (target == null) position = now(); delay(500) } }
+    }
+
+    private var resumeAt: Long? = null
+    private fun now(): Long = if (started) player.currentPosition else resumeAt ?: 0
+
+    fun load(startMs: Long?, version: String? = null, audioIndex: Int? = null, subtitleIndex: Int? = null) {
+        loading?.cancel()
+        finish()
+        error = null
+        status = "Wird geladen …"
+        resumeAt = startMs
+        loading = scope.launch {
+            val hint = launch { delay(4_000); status = "Quelle wird geprüft. Beim ersten Mal kann das etwas dauern." }
+            try {
+                val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, if (safe) safeCaps else caps))
+                info = data
+                resumeAt = data.startMs
+                position = data.startMs
+                audio = data.audioTracks.find { it.selected }?.index
+                subtitle = data.subtitleTracks.find { it.selected }?.index
+                status = "Wird geladen …"
+                open(data, data.startMs, null)
+            } catch (e: ApiError) { fail(e.message.orEmpty(), startMs) } finally { hint.cancel() }
+        }
+    }
+
+    private fun open(data: Playback, at: Long, text: Track?) {
+        val item = MediaItem.Builder().setUri(app.api.url(data.url))
+        if (data.mode == "hls") item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (text?.url != null) item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(app.api.url(text.url)))
+            .setMimeType(MimeTypes.TEXT_VTT).setId("exflix").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+        // Untertitel aus der Datei bleiben aus, nur der gewählte wird gezeigt.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, text == null).build()
+        player.setMediaItem(item.build(), at)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun fail(text: String, at: Long?) {
+        finish()
+        resumeAt = at
+        status = null
+        error = text
+    }
+    fun retry() = load(resumeAt)
+
+    private fun report(event: String) {
+        val i = info ?: return
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }))
+    }
+
+    private fun finish() {
+        reporting?.cancel()
+        seeking?.cancel()
+        target = null
+        if (info != null) report("stop")
+        started = false
+        info = null
+        player.stop()
+    }
+    fun close() { loading?.cancel(); finish(); player.release() }
+
+    fun toggle() { if (player.playWhenReady) player.pause() else player.play() }
+
+    /** Erst springen, wenn kurz Ruhe ist: Sonst lädt jeder Tastendruck neu. */
+    fun jump(direction: Int, fast: Boolean = false) {
+        val i = info ?: return
+        if (!started) return
+        val to = ((target ?: now()) + direction * i.seekStepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
+        target = to
+        position = to
+        seeking?.cancel()
+        seeking = scope.launch { delay(450); player.seekTo(to); target = null }
+    }
+
+    /** In der Originaldatei schaltet der Player selbst um, sonst fragt er den Server neu. */
+    fun chooseAudio(track: Track) {
+        val i = info ?: return
+        if (track.index == audio) return
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val group = groups.getOrNull(i.audioTracks.indexOfFirst { it.index == track.index })
+        if (i.mode == "direct" && groups.size == i.audioTracks.size && group != null && group.isSupported) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+            audio = track.index
+        } else load(now(), i.versions.find { it.selected }?.id, track.index, burned())
+    }
+    private fun burned(): Int? = info?.subtitleTracks?.find { it.index == subtitle && it.url == null }?.index
+
+    fun chooseSubtitle(track: Track?) {
+        val i = info ?: return
+        if (track?.index == subtitle) return
+        if (burned() != null || track != null && track.url == null) return load(now(), i.versions.find { it.selected }?.id, audio, track?.index ?: -1)
+        val at = now()
+        val keep = player.trackSelectionParameters.overrides.values.filter { it.type == C.TRACK_TYPE_AUDIO }
+        subtitle = track?.index
+        open(i, at, track)
+        if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
+    }
+
+    fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) load(now(), version) }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(id: String, restart: Boolean) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = remember { PlayerState(context, app, id, scope, { app.back() }) { app.replace(Screen.Player(it, false)) } }
+    DisposableEffect(Unit) { state.load(if (restart) 0 else null); onDispose { state.close() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.player.pause() }
+
+    var visible by remember { mutableStateOf(true) }
+    var menu by remember { mutableStateOf<String?>(null) } // "tracks", "version"
+    var touched by remember { mutableStateOf(0) }
+    var onBar by remember { mutableStateOf(false) }
+    val root = remember { FocusRequester() }
+    val play = remember { FocusRequester() }
+    val bar = remember { FocusRequester() }
+    val opener = remember { mutableStateOf(play) }
+    var focusNext by remember { mutableStateOf(play) }
+    val info = state.info
+    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < NEXT_BEFORE_END && state.status == null
+
+    BackHandler { if (menu != null) { menu = null; focusNext = opener.value } else app.back() }
+    LaunchedEffect(touched, state.playing, visible, menu) {
+        if (visible && state.playing && menu == null) { delay(HIDE_AFTER); visible = false }
+    }
+    LaunchedEffect(visible, menu, state.error, offerNext) {
+        if (state.error != null || menu != null) return@LaunchedEffect
+        if (visible) focusSoon(focusNext) else if (!offerNext) focusSoon(root)
+        focusNext = play
+    }
+
+    fun show(target: FocusRequester) { focusNext = target; if (visible) scope.launch { focusSoon(target) } else visible = true; touched++ }
+    fun onKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown || state.error != null) return false
+        val held = event.nativeKeyEvent.repeatCount > 0
+        when (event.key) {
+            Key.MediaPlayPause, Key.Spacebar -> { state.toggle(); show(play) }
+            Key.MediaPlay -> state.player.play()
+            Key.MediaPause -> { state.player.pause(); show(play) }
+            Key.MediaStop -> app.back()
+            Key.MediaFastForward, Key.MediaSkipForward -> { state.jump(1, true); show(bar) }
+            Key.MediaRewind, Key.MediaSkipBackward -> { state.jump(-1, true); show(bar) }
+            Key.MediaNext -> info?.next?.let { app.replace(Screen.Player(it.id, false)) }
+            else -> {
+                touched++
+                if (menu != null) return false
+                val side = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+                if (side != 0 && (!visible && !offerNext || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
+                if (visible || offerNext) return false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { state.toggle(); show(play) }
+                    Key.DirectionUp, Key.DirectionDown -> show(play)
+                    else -> return false
+                }
+            }
+        }
+        return true
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent(::onKey).focusRequester(root).focusable()) {
+        AndroidView({ PlayerView(it).apply {
+            player = state.player
+            useController = false
+            keepScreenOn = true
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        } }, Modifier.fillMaxSize().focusProperties { canFocus = false }, onRelease = { it.player = null })
+
+        if (visible && state.error == null) Controls(state, play, bar, { onBar = it }) { kind, from -> opener.value = from; menu = kind }
+        state.status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
+        if (offerNext && !visible) {
+            val focus = remember { FocusRequester() }
+            TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
+                app.replace(Screen.Player(info!!.next!!.id, false))
+            }
+            LaunchedEffect(Unit) { focusSoon(focus) }
+        }
+        menu?.let { PlayerMenu(state, it) { menu = null; focusNext = opener.value } }
+        state.error?.let { text ->
+            val focus = remember { FocusRequester() }
+            Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
+                Heading("Das hat nicht geklappt", size = 3f)
+                Label(text, Modifier.padding(vertical = 1.6.u), color = Muted, lines = 3)
+                Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
+                    TvButton("Erneut versuchen", Modifier.focusRequester(focus), R.drawable.ic_restart) { state.retry() }
+                    TvButton("Zurück", icon = R.drawable.ic_back) { app.back() }
+                }
+            }
+            LaunchedEffect(Unit) { focusSoon(focus) }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: FocusRequester, onBar: (Boolean) -> Unit, open: (String, FocusRequester) -> Unit) {
+    val app = LocalApp.current
+    val info = state.info
+    val tracks = remember { FocusRequester() }
+    val version = remember { FocusRequester() }
+    var name by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { onBar(false) } }
+
+    @Composable
+    fun Button(text: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) =
+        TvButton(text, modifier.onFocusChanged { if (it.isFocused) name = text }, icon, iconOnly = true, onClick = onClick)
+
+    Column(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(SafeX, 2.4.u, SafeX, 5.u)) {
+        Heading(info?.title.orEmpty(), size = 2.6f)
+        info?.subtitle?.let { Label(it, color = Muted) }
+    }
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(SafeX, 6.u, SafeX, 2.4.u)) {
+        val share = if (state.duration > 0) (state.position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
+        Box(Modifier.fillMaxWidth().height(2.4.u).focusRequester(bar).onFocusChanged { focused = it.isFocused; onBar(it.isFocused); if (it.isFocused) name = "" }
+            .focusable().semantics { contentDescription = "Position" }, Alignment.Center) {
+            Progress(share, Modifier.height(if (focused) 8.dp else 5.dp))
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Label(clock(state.position), color = TextColor)
+            Label(name, color = TextColor)
+            Label(if (state.duration > 0) clock(state.duration) else "", color = TextColor)
+        }
+        Row(Modifier.padding(top = .6.u).focusRestorer(play).focusGroup(), Arrangement.spacedBy(1.u)) {
+            Button(if (state.playing) "Pause" else "Weiter", if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, Modifier.focusRequester(play)) { state.toggle() }
+            Button("10 Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
+            Button("10 Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
+            info?.next?.let { next -> Button("Nächste Folge", R.drawable.ic_next) { app.replace(Screen.Player(next.id, false)) } }
+            Spacer(Modifier.weight(1f))
+            if (info != null && (info.audioTracks.size > 1 || info.subtitleTracks.isNotEmpty()))
+                Button("Ton und Untertitel", R.drawable.ic_tracks, Modifier.focusRequester(tracks)) { open("tracks", tracks) }
+            if (info != null && info.versions.size > 1) Button("Version", R.drawable.ic_versions, Modifier.focusRequester(version)) { open("version", version) }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> Unit) {
+    val info = state.info ?: return
+    val focus = remember { FocusRequester() }
+    val entries: List<Triple<String, Boolean, (() -> Unit)?>> = if (kind == "version") {
+        listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.label, v.selected) { state.chooseVersion(v.id) } }
+    } else listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Ton", false, null)) +
+        info.audioTracks.map { t -> Triple(t.label, t.index == state.audio) { state.chooseAudio(t) } } +
+        listOf(Triple("Untertitel", false, null), Triple("Aus", state.subtitle == null) { state.chooseSubtitle(null) }) +
+        info.subtitleTracks.map { t -> Triple(t.label, t.index == state.subtitle) { state.chooseSubtitle(t) } }
+    val first = entries.indexOfFirst { it.second }.takeIf { it >= 0 } ?: 1
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner).padding(1.2.u)) {
+        items(entries.size) { n ->
+            val (text, selected, pick) = entries[n]
+            if (pick == null) Heading(text, Modifier.padding(1.2.u, .8.u))
+            else MenuItem(text, if (n == first) Modifier.focusRequester(focus) else Modifier, selected) { close(); pick() }
+        }
+    }
+    LaunchedEffect(Unit) { focusSoon(focus) }
+}
+
+fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}

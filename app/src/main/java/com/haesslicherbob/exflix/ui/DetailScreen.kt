@@ -1,0 +1,137 @@
+package com.haesslicherbob.exflix.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import com.haesslicherbob.exflix.LocalApp
+import com.haesslicherbob.exflix.LocalEntry
+import com.haesslicherbob.exflix.R
+import com.haesslicherbob.exflix.Screen
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.Detail
+import com.haesslicherbob.exflix.data.Person
+import kotlinx.coroutines.launch
+
+@Composable
+fun DetailScreen(id: String) {
+    val app = LocalApp.current
+    val entry = LocalEntry.current
+    val state = loaded("item") { app.api.item(id) }
+    Content(state) { d ->
+        InitialFocus(if (d.playItemId != null) "play" else "favorite")
+        var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId.orEmpty()) } as MutableState<String>
+        val similar = loaded("similar") { app.api.similar(id) }
+        Box(Modifier.fillMaxSize()) {
+            Backdrop(d.images.backdrop)
+            LazyColumn(Modifier.fillMaxSize(), entry.keep("list") { LazyListState() }, PaddingValues(bottom = 4.u)) {
+                item("top") { Top(d) { state.value = it } }
+                if (d.seasons.isNotEmpty()) {
+                    item("seasons") {
+                        CardRow("seasons", null, SafeX, .9.u) {
+                            items(d.seasons, { it.id }) { s ->
+                                TvButton(s.title, Modifier.remembered("season:${s.id}"), if (s.played) R.drawable.ic_check else null, selected = s.id == season, small = true) { season = s.id }
+                            }
+                        }
+                    }
+                    if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
+                }
+                if (d.cast.isNotEmpty()) item("cast") {
+                    CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) } }
+                }
+                similar.value?.items?.takeIf { it.isNotEmpty() }?.let { list ->
+                    item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(Screen.Title(it.id)) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Top(d: Detail, changed: (Detail) -> Unit) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun flag(name: String, on: Boolean) = scope.launch {
+        try {
+            val f = app.api.flag(d.id, name, on)
+            changed(d.copy(favorite = f.favorite, favoriteLabel = f.favoriteLabel, played = f.played, playedLabel = f.playedLabel))
+        } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+    }
+    Column(Modifier.padding(start = SafeX, end = SafeX, top = 5.u, bottom = .6.u)) {
+        TitleText(d, Modifier.width(56.u), 6.5.u, 28.u, 3.4f, 4) {
+            if (d.genres.isNotEmpty()) Label(d.genres.joinToString(" · "), Modifier.padding(top = .4.u), color = Muted)
+        }
+        Spacer(Modifier.height(.6.u))
+        for (fact in d.facts) Label(fact, Modifier.width(60.u), 1.3f, Muted)
+        d.progress?.takeIf { it > 0 }?.let { Progress(it, Modifier.padding(top = 1.u).width(32.u)) }
+        d.playHint?.let { Label(it, Modifier.padding(top = .6.u), color = Muted) }
+        Row(Modifier.padding(top = 1.4.u).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
+            d.playItemId?.let { play ->
+                TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false)) }
+                if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true)) }
+            }
+            TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
+            TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(series: String, season: String) {
+    val app = LocalApp.current
+    val entry = LocalEntry.current
+    val state = loaded("episodes:$season") { app.api.episodes(series, season) }
+    val list = state.value ?: return Label(state.error ?: "Folgen werden geladen …", Modifier.padding(SafeX, 1.u).height(17.u), color = Muted)
+    entry.keep("row:episodes:$season") { LazyListState(list.focusIndex) }
+    CardRow("episodes:$season", null, SafeX) {
+        itemsIndexed(list.items, { _, e -> e.id }) { _, e ->
+            CardView(e, Modifier.remembered("episode:${e.id}"), width = 18.u, text = true) { app.go(Screen.Player(e.id, false)) }
+        }
+    }
+}
+
+@Composable
+private fun PersonView(p: Person) {
+    Column(Modifier.width(9.u), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface({}, Modifier.size(7.6.u).remembered("person:${p.id}"), shape = ClickableSurfaceDefaults.shape(CircleShape),
+            colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, SurfaceColor, TextColor), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = CircleShape))) {
+            Picture(p.image, 200, p.name.take(1), Modifier.fillMaxSize().clip(CircleShape))
+        }
+        Label(p.name, Modifier.padding(top = .7.u), 1.2f, TextColor, FontWeight.Normal, 1, TextAlign.Center)
+        Label(p.role.orEmpty(), size = 1.1f, color = Muted, align = TextAlign.Center)
+    }
+}

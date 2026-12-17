@@ -1,0 +1,219 @@
+package com.haesslicherbob.exflix.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.core.graphics.toColorInt
+import com.haesslicherbob.exflix.BuildConfig
+import com.haesslicherbob.exflix.LocalApp
+import com.haesslicherbob.exflix.LocalEntry
+import com.haesslicherbob.exflix.R
+import com.haesslicherbob.exflix.Screen
+import com.haesslicherbob.exflix.data.Api
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.ItemList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun TextInput(text: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, type: KeyboardType = KeyboardType.Text, onDone: () -> Unit = {}) {
+    var focused by remember { mutableStateOf(false) }
+    val manager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    BasicTextField(text, onChange, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
+        textStyle = TextStyle(TextColor, 17.sp), singleLine = true, cursorBrush = SolidColor(Accent),
+        keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = ImeAction.Search, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onAny = { keyboard?.hide(); onDone(); manager.moveFocus(FocusDirection.Down) })) { field ->
+        Box(Modifier.height(4.4.u).background(SurfaceColor, Corner).border(2.5.dp, if (focused) Color.White else Color(0xFF2C2C32), Corner).padding(horizontal = 1.5.u), Alignment.CenterStart) {
+            if (text.isEmpty()) Label(hint, size = 1.7f, color = Muted)
+            field()
+        }
+    }
+}
+
+// ---- Server ------------------------------------------------------------------
+
+@Composable
+fun ServerScreen() {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf(app.server) }
+    var message by remember { mutableStateOf("") }
+    val connect: () -> Unit = {
+        message = "Verbindung wird geprüft …"
+        scope.launch {
+            message = try {
+                val url = Api.serverUrl(address)?.toString() ?: throw ApiError("Das ist keine gültige Adresse", 0)
+                Api(url).status()
+                app.connect(url.trimEnd('/'))
+                ""
+            } catch (e: ApiError) { e.message.orEmpty() }
+        }
+    }
+    InitialFocus("connect")
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Brand(stringResource(R.string.app_name), 4f)
+        Spacer(Modifier.height(3.u))
+        Heading("Adresse des Servers", size = 1.8f)
+        Spacer(Modifier.height(1.2.u))
+        TextInput(address, { address = it }, "http://…", Modifier.width(44.u), KeyboardType.Uri, connect)
+        Spacer(Modifier.height(1.6.u))
+        TvButton("Verbinden", Modifier.remembered("connect"), R.drawable.ic_check, primary = true, onClick = connect)
+        Label(message, Modifier.padding(top = 1.6.u).height(2.4.u), color = TextColor)
+        Label("App-Version ${BuildConfig.VERSION_NAME}", size = 1.1f, color = Muted)
+    }
+}
+
+// ---- Profile -----------------------------------------------------------------
+
+@Composable
+fun ProfileScreen() {
+    val app = LocalApp.current
+    val state = loaded("profiles") { app.api.profiles() }
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        if (state.value == null) Box(Modifier.height(30.u)) { Content(state) {} }
+        state.value?.let { list ->
+            InitialFocus("profile:" + (app.profile?.id?.takeIf { id -> list.any { it.id == id } } ?: list.firstOrNull()?.id))
+            Heading("Wer schaut?", size = 3.6f)
+            Spacer(Modifier.height(3.u))
+            LazyRow(contentPadding = PaddingValues(SafeX, 1.u), horizontalArrangement = Arrangement.spacedBy(3.u)) {
+                items(list, { it.id }) { p ->
+                    var focused by remember { mutableStateOf(false) }
+                    Column(Modifier.width(13.u), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface({ app.choose(p) }, Modifier.size(13.u).onFocusChanged { focused = it.isFocused }.remembered("profile:${p.id}").semantics { contentDescription = p.name },
+                            shape = ClickableSurfaceDefaults.shape(Corner),
+                            colors = runCatching { Color(p.color.toColorInt()) }.getOrDefault(SurfaceColor).let { ClickableSurfaceDefaults.colors(it, TextColor, it, TextColor) },
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.5.dp, Color.White), shape = Corner))) {
+                            if (p.avatar != null) Picture(p.avatar, 400, p.initial, Modifier.fillMaxSize())
+                            else Heading(p.initial, Modifier.align(Alignment.Center), 5f)
+                        }
+                        Label(p.name, Modifier.padding(top = 1.2.u), 1.6f, if (focused) TextColor else Muted, align = TextAlign.Center)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.u))
+        TvButton("Server ändern", Modifier.remembered("server"), small = true) { app.go(Screen.Server) }
+    }
+}
+
+// ---- Favoriten ---------------------------------------------------------------
+
+@Composable
+fun FavoritesScreen() {
+    val app = LocalApp.current
+    val state = loaded("favorites") { app.api.favorites() }
+    Content(state) { list ->
+        InitialFocus(list.rows.firstOrNull()?.let { "${it.id}:${it.items.first().id}" } ?: "none", list.rows.isNotEmpty())
+        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxSize(), LocalEntry.current.keep("grid") { LazyGridState() },
+            PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(1.u)) {
+            item("head", { GridItemSpan(maxLineSpan) }) { Heading("Favoriten", size = 2.8f) }
+            list.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Label(it, color = TextColor, lines = 2) } }
+            for (row in list.rows) {
+                item("title:${row.id}", { GridItemSpan(maxLineSpan) }) { Heading(row.title, size = 1.7f) }
+                items(row.items, { "${row.id}:${it.id}" }) { c ->
+                    CardView(c, Modifier.remembered("${row.id}:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                }
+            }
+        }
+    }
+}
+
+// ---- Suche -------------------------------------------------------------------
+
+@Composable
+fun SearchScreen() {
+    val app = LocalApp.current
+    val entry = LocalEntry.current
+    var text by entry.keep("text") { mutableStateOf("") } as MutableState<String>
+    var result by entry.keep("result") { mutableStateOf<ItemList?>(null) } as MutableState<ItemList?>
+    var searched by entry.keep("searched") { mutableStateOf("") } as MutableState<String>
+    val context = LocalContext.current
+    val intent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
+    }
+    val speech = remember { intent.resolveActivity(context.packageManager) != null }
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { text = it }
+    }
+    InitialFocus("input")
+    LaunchedEffect(text) {
+        val query = text.trim()
+        if (query == searched) return@LaunchedEffect
+        if (query.isEmpty()) { result = null; searched = ""; return@LaunchedEffect }
+        delay(400)
+        result = try { app.api.search(query) } catch (e: ApiError) { ItemList(emptyList(), e.message) }
+        searched = query
+    }
+    LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), entry.keep("grid") { LazyGridState() },
+        PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+        item("head", { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+                TextInput(text, { text = it }, "Film oder Serie suchen", Modifier.width(52.u).remembered("input"))
+                if (speech) TvButton("Sprechen", Modifier.remembered("speak"), R.drawable.ic_search) { runCatching { listen.launch(intent) } }
+            }
+        }
+        result?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }
+        items(result?.items.orEmpty(), { it.id }) { c ->
+            CardView(c, Modifier.remembered("card:${c.id}"), width = 12.8.u) { app.go(Screen.Title(c.id)) }
+        }
+    }
+}

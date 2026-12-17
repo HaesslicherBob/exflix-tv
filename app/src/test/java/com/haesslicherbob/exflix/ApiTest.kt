@@ -1,0 +1,86 @@
+package com.haesslicherbob.exflix
+
+import com.haesslicherbob.exflix.data.Api
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.ClientCaps
+import com.haesslicherbob.exflix.data.PlaybackRequest
+import com.haesslicherbob.exflix.data.ProgressRequest
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+class ApiTest {
+    private val server = MockWebServer()
+    private lateinit var api: Api
+
+    @Before fun start() { server.start(); api = Api(server.url("/").toString()).apply { profileId = "p1" } }
+    @After fun stop() = server.shutdown()
+
+    private fun answer(body: String, code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Test fun homeIgnoresUnknownFieldsAndSendsProfile() = runBlocking {
+        answer("""{"profile_id":"p1","generated_at":"x","neu":1,"hero":null,"rows":[{"id":"weiterschauen","title":"Weiterschauen","items":[
+            {"id":"a","type":"episode","title":"Serie","subtitle":"S1 F2","year":null,"meta":["2003"],"genres":[],"images":{"card":"/api/v1/img/a?type=Primary"},
+             "runtime_ms":100,"position_ms":25,"progress":0.25,"progress_text":"Noch 1 Min.","played":false,"badge":"Nächste Folge","play_label":"Fortsetzen"}]}]}""")
+        val card = api.home().rows.single().items.single()
+        assertEquals(listOf("Serie", "Fortsetzen", "Nächste Folge", 0.25f), listOf(card.title, card.playLabel, card.badge, card.progress))
+        assertEquals("/api/v1/home?profile_id=p1", server.takeRequest().path)
+        assertTrue(api.image(card.images.card, 400)!!.endsWith("/api/v1/img/a?type=Primary&w=400"))
+    }
+
+    @Test fun filtersAreRepeatedAndEncoded() = runBlocking {
+        answer("""{"items":[],"total":0,"total_text":"0 Filme","start":0,"next_start":null,"message":"Nichts"}""")
+        api.library("movies", listOf("f" to "genre:Action & Co", "f" to "year:1980s", "letter" to null))
+        assertEquals(listOf("genre:Action & Co", "year:1980s"), server.takeRequest().requestUrl!!.queryParameterValues("f"))
+    }
+
+    @Test fun serverTextBecomesTheError() = runBlocking {
+        answer("""{"detail":"Die Startseite wird gerade vorbereitet"}""", 503)
+        try { api.home(); fail() } catch (e: ApiError) {
+            assertEquals(503, e.status)
+            assertEquals("Die Startseite wird gerade vorbereitet", e.message)
+        }
+    }
+
+    @Test fun playbackRequestUsesServerNames() = runBlocking {
+        answer("""{"item_id":"a","session_id":"d.s","title":"T","mode":"direct","url":"/api/v1/stream/a?version=v","start_ms":5,
+            "versions":[],"audio_tracks":[],"subtitle_tracks":[{"index":2,"label":"DE","selected":false,"url":null}],"next":null}""")
+        val info = api.playback(PlaybackRequest("a", "p1", client = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000)))
+        assertNull(info.subtitleTracks.single().url)
+        val body = server.takeRequest().body.readUtf8()
+        for (name in listOf("\"item_id\":\"a\"", "\"start_ms\":null", "\"video_codecs\":[\"hevc\"]")) assertTrue(body, name in body)
+    }
+
+    @Test fun homeWaitsUntilStopIsSaved() = runBlocking {
+        val order = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                synchronized(order) { order += request.path!!.substringBefore('?') }
+                return if (request.method == "POST") MockResponse().setBody("{}").setHeadersDelay(400, TimeUnit.MILLISECONDS)
+                else MockResponse().setBody("""{"rows":[]}""")
+            }
+        }
+        api.report(ProgressRequest("a", "p1", "d.s", "stop", 60_000, 100_000))
+        val began = System.nanoTime()
+        api.home()
+        assertEquals(listOf("/api/v1/progress", "/api/v1/home"), order)
+        assertTrue(System.nanoTime() - began > 300_000_000)
+    }
+
+    @Test fun serverAddressIsForgiving() {
+        assertEquals("http://192.168.1.110:8090/", Api.serverUrl(" 192.168.1.110:8090/ ").toString())
+        assertEquals("https://tv.example/", Api.serverUrl("https://tv.example").toString())
+        assertNull(Api.serverUrl("  "))
+        assertNull(Api.serverUrl("http://a b"))
+    }
+}

@@ -1,0 +1,6 @@
+<resources>
+    <color name="background">#101012</color>
+    <style name="Theme.Exflix" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

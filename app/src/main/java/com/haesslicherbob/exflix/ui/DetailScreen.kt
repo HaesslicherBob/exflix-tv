@@ -1,7 +1,10 @@
 package com.haesslicherbob.exflix.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +51,7 @@ import com.haesslicherbob.exflix.data.Detail
 import com.haesslicherbob.exflix.data.Person
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DetailScreen(id: String) {
     val app = LocalApp.current
@@ -56,8 +63,15 @@ fun DetailScreen(id: String) {
         val similar = loaded("similar") { app.api.similar(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop(d.images.backdrop)
-            LazyColumn(Modifier.fillMaxSize(), entry.keep("list") { LazyListState() }, PaddingValues(bottom = 4.u)) {
-                item("top") { Top(d) { state.value = it } }
+            val list = entry.keep("list") { LazyListState() }
+            var top by remember { mutableStateOf(true) }
+            // Fokus auf den Knöpfen: Titel und Angaben bleiben ganz sichtbar.
+            val spec = remember { object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                    if (top) -(if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else 1e5f) else offset - containerSize * .3f
+            } }
+            CompositionLocalProvider(LocalBringIntoViewSpec provides spec) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 4.u)) {
+                item("top") { Box(Modifier.onFocusChanged { top = it.hasFocus }) { Top(d) { state.value = it } } }
                 if (d.seasons.isNotEmpty()) {
                     item("seasons") {
                         CardRow("seasons", null, SafeX, .9.u) {
@@ -74,7 +88,7 @@ fun DetailScreen(id: String) {
                 similar.value?.items?.takeIf { it.isNotEmpty() }?.let { list ->
                     item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(Screen.Title(it.id)) } }
                 }
-            }
+            } }
         }
     }
 }

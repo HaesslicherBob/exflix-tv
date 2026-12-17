@@ -28,7 +28,7 @@ sealed interface Screen {
 /** Ein geöffneter Bildschirm. Daten, Rollstand und Fokus bleiben hier liegen, solange er im Stapel ist. */
 class Entry(val screen: Screen) {
     private val kept = HashMap<String, Any>()
-    var focusKey: String? = null
+    var focusKey by mutableStateOf<String?>(null)
     var restoreFocus by mutableStateOf(true)
 
     @Suppress("UNCHECKED_CAST")

@@ -1,5 +1,6 @@
 package com.haesslicherbob.exflix.ui
 
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -57,15 +58,19 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.haesslicherbob.exflix.App
+import com.haesslicherbob.exflix.BuildConfig
 import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.R
 import com.haesslicherbob.exflix.Screen
@@ -82,6 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private const val SUBTITLE_ID = "exflix"
 private const val HIDE_AFTER = 4_000L
 private const val NEXT_BEFORE_END = 25_000L
 
@@ -106,7 +112,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     var subtitle by mutableStateOf<Int?>(null)
     private var target: Long? = null
     private var started = false
-    private var safe = false
+    private var use = caps
     private var loading: Job? = null
     private var seeking: Job? = null
     private var reporting: Job? = null
@@ -114,6 +120,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
 
     init {
+        if (BuildConfig.DEBUG) player.addAnalyticsListener(EventLogger())
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
@@ -134,11 +141,24 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 }
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                // Den gewählten Untertitel nehmen, nicht eine Spur aus der Datei.
+                val own = tracks.groups.find { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id.orEmpty().endsWith(SUBTITLE_ID) } ?: return
+                if (!own.isSelected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(own.mediaTrackGroup, 0)).build()
+            }
+
             override fun onPlayerError(e: PlaybackException) {
                 val at = now()
-                // Das Gerät kann die Datei doch nicht: einmal umgewandelt anfordern.
-                if (!safe && e.errorCode !in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..2999) { safe = true; load(at, info?.versions?.find { it.selected }?.id) }
-                else fail("Die Wiedergabe ist fehlgeschlagen.", at)
+                val version = info?.versions?.find { it.selected }?.id
+                val read = e.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..3999
+                when {
+                    // Manche Quellen liefern je Abruf eine andere Datei, Springen geht dort schief: neu verpackt über den Server.
+                    read && info?.mode == "direct" -> { use = caps.copy(containers = listOf("none")); load(at, version, audio, burned()) }
+                    // Das Gerät kann die Datei doch nicht: umgewandelt anfordern.
+                    !read && use != safeCaps -> { use = safeCaps; load(at, version, audio, burned()) }
+                    else -> fail("Die Wiedergabe ist fehlgeschlagen.", at)
+                }
             }
         })
         scope.launch { while (isActive) { if (target == null) position = now(); delay(500) } }
@@ -149,6 +169,8 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     fun load(startMs: Long?, version: String? = null, audioIndex: Int? = null, subtitleIndex: Int? = null) {
         loading?.cancel()
+        // Textuntertitel derselben Version bleiben an, auch wenn die Wiedergabe neu beginnt.
+        val keepText = subtitle.takeIf { subtitleIndex == null && version == info?.versions?.find { v -> v.selected }?.id }
         finish()
         error = null
         status = "Wird geladen …"
@@ -156,14 +178,15 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         loading = scope.launch {
             val hint = launch { delay(4_000); status = "Quelle wird geprüft. Beim ersten Mal kann das etwas dauern." }
             try {
-                val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, if (safe) safeCaps else caps))
+                val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, use))
                 info = data
                 resumeAt = data.startMs
                 position = data.startMs
                 audio = data.audioTracks.find { it.selected }?.index
-                subtitle = data.subtitleTracks.find { it.selected }?.index
+                val text = keepText?.let { k -> data.subtitleTracks.find { it.index == k && it.url != null } }
+                subtitle = (text ?: data.subtitleTracks.find { it.selected })?.index
                 status = "Wird geladen …"
-                open(data, data.startMs, null)
+                open(data, data.startMs, text)
             } catch (e: ApiError) { fail(e.message.orEmpty(), startMs) } finally { hint.cancel() }
         }
     }
@@ -172,7 +195,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         val item = MediaItem.Builder().setUri(app.api.url(data.url))
         if (data.mode == "hls") item.setMimeType(MimeTypes.APPLICATION_M3U8)
         if (text?.url != null) item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(app.api.url(text.url)))
-            .setMimeType(MimeTypes.TEXT_VTT).setId("exflix").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+            .setMimeType(MimeTypes.TEXT_VTT).setId(SUBTITLE_ID).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
         // Untertitel aus der Datei bleiben aus, nur der gewählte wird gezeigt.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, text == null).build()
@@ -268,7 +291,8 @@ fun PlayerScreen(id: String, restart: Boolean) {
     val info = state.info
     val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < NEXT_BEFORE_END && state.status == null
 
-    BackHandler { if (menu != null) { menu = null; focusNext = opener.value } else app.back() }
+    fun back() { if (menu != null) { menu = null; focusNext = opener.value } else app.back() }
+    BackHandler { back() }
     LaunchedEffect(touched, state.playing, visible, menu) {
         if (visible && state.playing && menu == null) { delay(HIDE_AFTER); visible = false }
     }
@@ -278,8 +302,10 @@ fun PlayerScreen(id: String, restart: Boolean) {
         focusNext = play
     }
 
-    fun show(target: FocusRequester) { focusNext = target; if (visible) scope.launch { focusSoon(target) } else visible = true; touched++ }
+    fun show(target: FocusRequester) { menu = null; focusNext = target; if (visible) scope.launch { focusSoon(target) } else visible = true; touched++ }
     fun onKey(event: KeyEvent): Boolean {
+        // Selbst behandeln: Compose würde mit „Zurück“ sonst erst den Fokus aus dem Menü nehmen.
+        if (event.key == Key.Back) { if (event.type == KeyEventType.KeyUp) back(); return true }
         if (event.type != KeyEventType.KeyDown || state.error != null) return false
         val held = event.nativeKeyEvent.repeatCount > 0
         when (event.key) {
@@ -314,7 +340,11 @@ fun PlayerScreen(id: String, restart: Boolean) {
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        } }, Modifier.fillMaxSize().focusProperties { canFocus = false }, onRelease = { it.player = null })
+            subtitleView?.setStyle(CaptionStyleCompat(AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK, null))
+        } }, Modifier.fillMaxSize().focusProperties { canFocus = false }, onRelease = { it.player = null },
+            // Untertitel weichen den Bedienelementen nach oben aus.
+            update = { it.subtitleView?.setBottomPaddingFraction(if (visible) .24f else .07f) })
 
         if (visible && state.error == null) Controls(state, play, bar, { onBar = it }) { kind, from -> opener.value = from; menu = kind }
         state.status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
@@ -351,6 +381,8 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
     var focused by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { onBar(false) } }
 
+    val playText = if (state.playing) "Pause" else "Weiter"
+
     @Composable
     fun Button(text: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) =
         TvButton(text, modifier.onFocusChanged { if (it.isFocused) name = text }, icon, iconOnly = true, onClick = onClick)
@@ -367,11 +399,11 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Label(clock(state.position), color = TextColor)
-            Label(name, color = TextColor)
+            Label(if (name == "Pause" || name == "Weiter") playText else name, color = TextColor)
             Label(if (state.duration > 0) clock(state.duration) else "", color = TextColor)
         }
         Row(Modifier.padding(top = .6.u).focusRestorer(play).focusGroup(), Arrangement.spacedBy(1.u)) {
-            Button(if (state.playing) "Pause" else "Weiter", if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, Modifier.focusRequester(play)) { state.toggle() }
+            Button(playText, if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, Modifier.focusRequester(play)) { state.toggle() }
             Button("10 Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
             Button("10 Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
             info?.next?.let { next -> Button("Nächste Folge", R.drawable.ic_next) { app.replace(Screen.Player(next.id, false)) } }

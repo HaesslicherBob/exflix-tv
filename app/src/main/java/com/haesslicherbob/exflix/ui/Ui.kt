@@ -125,18 +125,23 @@ fun Modifier.remembered(key: String): Modifier = composed {
             delay(50)
         }
     }
-    focusRequester(requester).onFocusChanged { if (it.hasFocus) { entry.focusKey = key; entry.restoreFocus = false } }
+    focusRequester(requester).onFocusChanged { 
+        // Solange das gemerkte Element noch fehlt, vergibt das System den Fokus irgendwohin: nicht merken.
+        if (it.hasFocus && (!entry.restoreFocus || entry.focusKey == key)) { entry.focusKey = key; entry.restoreFocus = false }
+    }
 }
 
 /** Erster Fokus, auch wenn das gemerkte Element nicht mehr da ist. */
 @Composable
 fun InitialFocus(key: String, ready: Boolean = true) {
     val entry = LocalEntry.current
-    if (entry.focusKey == null) entry.focusKey = key
     LaunchedEffect(ready, entry.restoreFocus) {
         if (!ready || !entry.restoreFocus) return@LaunchedEffect
+        if (entry.focusKey == null) entry.focusKey = key
         delay(900)
-        if (entry.restoreFocus && entry.focusKey != key) { entry.restoreFocus = false; entry.focusKey = key; entry.restoreFocus = true }
+        if (entry.restoreFocus) entry.focusKey = key
+        delay(900)
+        entry.restoreFocus = false
     }
 }
 

@@ -42,6 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -76,7 +81,17 @@ fun TextInput(text: String, onChange: (String) -> Unit, hint: String, modifier: 
     var focused by remember { mutableStateOf(false) }
     val manager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    BasicTextField(text, onChange, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
+    BasicTextField(text, onChange, modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }
+        // Die Pfeiltasten verlassen das Feld; getippt und verbessert wird mit der Bildschirmtastatur.
+        .onPreviewKeyEvent {
+            val to = when (it.key) {
+                Key.DirectionUp -> FocusDirection.Up; Key.DirectionDown -> FocusDirection.Down
+                Key.DirectionLeft -> FocusDirection.Left; Key.DirectionRight -> FocusDirection.Right
+                else -> null
+            }
+            if (to != null && it.type == KeyEventType.KeyDown) manager.moveFocus(to)
+            to != null
+        },
         textStyle = TextStyle(TextColor, 17.sp), singleLine = true, cursorBrush = SolidColor(Accent),
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = ImeAction.Search, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onAny = { keyboard?.hide(); onDone(); manager.moveFocus(FocusDirection.Down) })) { field ->
@@ -208,7 +223,7 @@ fun SearchScreen() {
         item("head", { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Film oder Serie suchen", Modifier.width(52.u).remembered("input"))
-                if (speech) TvButton("Sprechen", Modifier.remembered("speak"), R.drawable.ic_search) { runCatching { listen.launch(intent) } }
+                if (speech) TvButton("Sprechen", Modifier.remembered("speak"), R.drawable.ic_mic) { runCatching { listen.launch(intent) } }
             }
         }
         result?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }

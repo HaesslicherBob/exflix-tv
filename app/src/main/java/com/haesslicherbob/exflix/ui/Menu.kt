@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,8 +65,8 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         content()
-        if (open) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF2101012), .25f to Color(0xD9101012), .6f to Color.Transparent)))
-        Column(Modifier.width(width).fillMaxHeight().background(Color(0x73101012))
+        if (open) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(.18f to Background, .6f to Color.Transparent)))
+        Column(Modifier.width(width).fillMaxHeight().background(if (open) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
             .onFocusChanged { open = it.hasFocus }
             .focusProperties { onEnter = { runCatching { current.requestFocus() } } }.focusGroup()
             .padding(.9.u, 2.4.u), Arrangement.spacedBy(.5.u)) {

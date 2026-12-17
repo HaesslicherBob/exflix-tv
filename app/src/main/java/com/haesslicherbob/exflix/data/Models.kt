@@ -77,7 +77,9 @@ interface Title {
 
 @Serializable data class ClientCaps(
     val containers: List<String>, @SerialName("video_codecs") val videoCodecs: List<String>,
-    @SerialName("audio_codecs") val audioCodecs: List<String>, @SerialName("max_bitrate") val maxBitrate: Int)
+    @SerialName("audio_codecs") val audioCodecs: List<String>, @SerialName("max_bitrate") val maxBitrate: Int,
+    // ExoPlayer lehnt MP4-Stücke mit negativer Zeitmarke ab, Jellyfin erzeugt sie am Filmanfang.
+    @SerialName("hls_container") val hlsContainer: String = "ts")
 @Serializable data class PlaybackRequest(
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("start_ms") val startMs: Long? = null, @SerialName("version_id") val versionId: String? = null,

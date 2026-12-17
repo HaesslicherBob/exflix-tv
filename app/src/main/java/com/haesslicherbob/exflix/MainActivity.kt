@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
+import androidx.compose.runtime.key as composeKey
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.lifecycle.AndroidViewModel
 import com.haesslicherbob.exflix.ui.Background
 import com.haesslicherbob.exflix.ui.DetailScreen
@@ -49,8 +54,11 @@ class MainActivity : ComponentActivity() {
 private fun Current(app: App) {
     val entry = app.stack.last()
     BackHandler(app.stack.size > 1) { app.back() }
-    key(entry) {
+    // Wer schon selbst steuert, dem wird der Fokus nicht mehr versetzt.
+    val watch = Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key != Key.Back) entry.restoreFocus = false; false }
+    composeKey(entry) {
         CompositionLocalProvider(LocalEntry provides entry) {
+            Box(Modifier.fillMaxSize().then(watch)) {
             when (val s = entry.screen) {
                 Screen.Server -> ServerScreen()
                 Screen.Profiles -> ProfileScreen()
@@ -61,6 +69,7 @@ private fun Current(app: App) {
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
                 is Screen.Title -> DetailScreen(s.id)
                 is Screen.Player -> PlayerScreen(s.id, s.restart)
+            }
             }
         }
     }

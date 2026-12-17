@@ -2,6 +2,9 @@ package com.haesslicherbob.exflix.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.haesslicherbob.exflix.data.Version
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -96,6 +99,7 @@ fun DetailScreen(id: String) {
 @Composable
 private fun Top(d: Detail, changed: (Detail) -> Unit) {
     val app = LocalApp.current
+    val entry = LocalEntry.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun flag(name: String, on: Boolean) = scope.launch {
@@ -112,14 +116,42 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
         for (fact in d.facts) Label(fact, Modifier.width(60.u), 1.3f, Muted)
         d.progress?.takeIf { it > 0 }?.let { Progress(it, Modifier.padding(top = 1.u).width(32.u)) }
         d.playHint?.let { Label(it, Modifier.padding(top = .6.u), color = Muted) }
+        // Gewählte Fassung; leer = die vorgewählte, dann darf der Server bei einem Ausfall auf die nächste ausweichen.
+        var chosen by entry.keep("version") { mutableStateOf<String?>(null) } as MutableState<String?>
+        val preset = d.versions.find { it.selected }?.id
+        val pick = chosen?.takeIf { it != preset }
         Row(Modifier.padding(top = 1.4.u).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
             d.playItemId?.let { play ->
-                TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false)) }
-                if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true)) }
+                TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false, pick)) }
+                if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }
             }
             TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
         }
+        if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
+    }
+}
+
+/** Fassung vor dem Abspielen wählen: Quelle, Bild und Ton auf einen Blick, nicht verfügbare mit Grund. */
+@Composable
+private fun Versions(list: List<Version>, current: String?, pick: (String) -> Unit) {
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf<Version?>(null) }
+    val about = shown ?: list.find { it.id == current } ?: list.first()
+    Label("Fassung", Modifier.padding(top = 1.6.u), 1.2f, Muted, FontWeight.SemiBold)
+    LazyRow(Modifier.padding(top = .6.u).focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(.9.u)) {
+        items(list, { it.id }) { v ->
+            Box(Modifier.alpha(if (v.available) 1f else .55f)) {
+                TvButton(v.note?.let { "${v.label} · $it" } ?: v.label, Modifier.remembered("version:${v.id}").onFocusChanged { if (it.isFocused) shown = v },
+                    selected = v.id == current, small = true) {
+                    if (v.available) pick(v.id) else Toast.makeText(context, "${v.label}: ${v.note}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    Column(Modifier.padding(top = .6.u).height(6.u)) {
+        about.note?.let { Label(it, color = Accent, weight = FontWeight.SemiBold) }
+        for (line in about.details) Label(line, Modifier.width(70.u), 1.3f, Muted)
     }
 }
 

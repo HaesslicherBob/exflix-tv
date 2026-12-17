@@ -72,7 +72,8 @@ interface Title {
     val facts: List<String> = emptyList(), val cast: List<Person> = emptyList(), val seasons: List<Season> = emptyList(),
     @SerialName("selected_season_id") val selectedSeasonId: String? = null,
     @SerialName("play_item_id") val playItemId: String? = null, @SerialName("play_hint") val playHint: String? = null,
-    @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "") : Title
+    @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "",
+    val versions: List<Version> = emptyList()) : Title
 @Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
 
 @Serializable data class ClientCaps(
@@ -89,7 +90,8 @@ interface Title {
     val client: ClientCaps)
 @Serializable data class Track(val index: Int, val label: String, val selected: Boolean = false, val url: String? = null,
     /** Platz in der Datei, wenn der Player die Spur selbst gelesen hat. */ @kotlinx.serialization.Transient val own: Int? = null)
-@Serializable data class Version(val id: String, val label: String, val selected: Boolean = false)
+@Serializable data class Version(val id: String, val label: String, val selected: Boolean = false, val source: String = "",
+    val details: List<String> = emptyList(), val available: Boolean = true, val note: String? = null)
 @Serializable data class Playback(
     @SerialName("item_id") val itemId: String, @SerialName("session_id") val sessionId: String,
     val title: String, val subtitle: String? = null, val mode: String, val url: String,

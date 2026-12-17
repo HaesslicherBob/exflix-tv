@@ -22,7 +22,7 @@ sealed interface Screen {
     data object Favorites : Screen
     data object Search : Screen
     data class Title(val id: String) : Screen
-    data class Player(val id: String, val restart: Boolean) : Screen
+    data class Player(val id: String, val restart: Boolean, val version: String? = null) : Screen
 }
 
 /** Ein geöffneter Bildschirm. Daten, Rollstand und Fokus bleiben hier liegen, solange er im Stapel ist. */

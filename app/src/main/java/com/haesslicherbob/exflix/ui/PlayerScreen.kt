@@ -1,5 +1,6 @@
 package com.haesslicherbob.exflix.ui
 
+import android.widget.Toast
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.view.ViewGroup
@@ -317,17 +318,20 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
+    /** Auf der Detailseite gewählte Fassung: gilt wie eine Wahl im Menü. */
+    fun start(startMs: Long?, version: String?) { picked = version != null; load(startMs, version) }
+
     fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) { picked = true; use = caps; load(now(), version) } }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(id: String, restart: Boolean) {
+fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     val app = LocalApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = remember { PlayerState(context, app, id, scope, { app.back() }) { app.replace(Screen.Player(it, false)) } }
-    DisposableEffect(Unit) { state.load(if (restart) 0 else null); onDispose { state.close() } }
+    DisposableEffect(Unit) { state.start(if (restart) 0 else null, version); onDispose { state.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.player.pause() }
 
     var visible by remember { mutableStateOf(true) }
@@ -470,9 +474,10 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
 @Composable
 private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> Unit) {
     val info = state.info ?: return
+    val context = LocalContext.current
     val focus = remember { FocusRequester() }
     val entries: List<Triple<String, Boolean, (() -> Unit)?>> = if (kind == "version") {
-        listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.label, v.selected) { state.chooseVersion(v.id) } }
+        listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.note?.let { "${v.label} – $it" } ?: v.label, v.selected) { if (v.available) state.chooseVersion(v.id) else Toast.makeText(context, v.note, Toast.LENGTH_LONG).show() } }
     } else listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Ton", false, null)) +
         info.audioTracks.map { t -> Triple(t.label, t.index == state.audio) { state.chooseAudio(t) } } +
         listOf(Triple("Untertitel", false, null), Triple("Aus", state.subtitle == null) { state.chooseSubtitle(null) }) +

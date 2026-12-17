@@ -68,7 +68,7 @@ private fun Current(app: App) {
                 Screen.Favorites -> MenuFrame(s) { FavoritesScreen() }
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
                 is Screen.Title -> DetailScreen(s.id)
-                is Screen.Player -> PlayerScreen(s.id, s.restart)
+                is Screen.Player -> PlayerScreen(s.id, s.restart, s.version)
             }
             }
         }

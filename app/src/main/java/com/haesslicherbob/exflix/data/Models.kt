@@ -79,13 +79,16 @@ interface Title {
     val containers: List<String>, @SerialName("video_codecs") val videoCodecs: List<String>,
     @SerialName("audio_codecs") val audioCodecs: List<String>, @SerialName("max_bitrate") val maxBitrate: Int,
     // ExoPlayer lehnt MP4-Stücke mit negativer Zeitmarke ab, Jellyfin erzeugt sie am Filmanfang.
-    @SerialName("hls_container") val hlsContainer: String = "ts")
+    @SerialName("hls_container") val hlsContainer: String = "ts",
+    // Spuren liest der Player selbst aus der Datei: Dann startet auch ein noch nie geprüfter Titel sofort.
+    @SerialName("reads_tracks") val readsTracks: Boolean = true)
 @Serializable data class PlaybackRequest(
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("start_ms") val startMs: Long? = null, @SerialName("version_id") val versionId: String? = null,
     @SerialName("audio_index") val audioIndex: Int? = null, @SerialName("subtitle_index") val subtitleIndex: Int? = null,
     val client: ClientCaps)
-@Serializable data class Track(val index: Int, val label: String, val selected: Boolean = false, val url: String? = null)
+@Serializable data class Track(val index: Int, val label: String, val selected: Boolean = false, val url: String? = null,
+    /** Platz in der Datei, wenn der Player die Spur selbst gelesen hat. */ @kotlinx.serialization.Transient val own: Int? = null)
 @Serializable data class Version(val id: String, val label: String, val selected: Boolean = false)
 @Serializable data class Playback(
     @SerialName("item_id") val itemId: String, @SerialName("session_id") val sessionId: String,

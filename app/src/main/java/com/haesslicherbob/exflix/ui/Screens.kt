@@ -1,8 +1,6 @@
 package com.haesslicherbob.exflix.ui
 
 import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -200,15 +198,6 @@ fun SearchScreen() {
     var text by entry.keep("text") { mutableStateOf("") } as MutableState<String>
     var result by entry.keep("result") { mutableStateOf<ItemList?>(null) } as MutableState<ItemList?>
     var searched by entry.keep("searched") { mutableStateOf("") } as MutableState<String>
-    val context = LocalContext.current
-    val intent = remember {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
-    }
-    val speech = remember { intent.resolveActivity(context.packageManager) != null }
-    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { text = it }
-    }
     InitialFocus("input")
     LaunchedEffect(text) {
         val query = text.trim()
@@ -223,7 +212,6 @@ fun SearchScreen() {
         item("head", { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Film oder Serie suchen", Modifier.width(52.u).remembered("input"))
-                if (speech) TvButton("Sprechen", Modifier.remembered("speak"), R.drawable.ic_mic) { runCatching { listen.launch(intent) } }
             }
         }
         result?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }

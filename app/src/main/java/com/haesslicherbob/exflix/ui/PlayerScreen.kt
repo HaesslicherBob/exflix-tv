@@ -55,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -88,8 +89,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val SUBTITLE_ID = "exflix"
+private const val OWN_TRACKS = 10_000
 private const val HIDE_AFTER = 4_000L
 private const val NEXT_BEFORE_END = 25_000L
 
@@ -144,6 +147,14 @@ class PlayerState(context: android.content.Context, private val app: App, privat
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                if (info?.mode == "direct" && !tracks.isEmpty) {
+                    if (!playable(tracks)) {
+                        // Ton oder Bild kann das Gerät nicht selbst: umgewandelt anfordern, statt stumm zu spielen.
+                        use = caps.copy(containers = listOf("none"), readsTracks = false)
+                        return load(now(), chosenVersion(), null, burned())
+                    }
+                    readTracks(tracks)
+                }
                 // Den gewählten Untertitel nehmen, nicht eine Spur aus der Datei.
                 val own = tracks.groups.find { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id.orEmpty().endsWith(SUBTITLE_ID) } ?: return
                 if (!own.isSelected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -152,18 +163,49 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
             override fun onPlayerError(e: PlaybackException) {
                 val at = now()
-                val version = info?.versions?.find { it.selected }?.id
+                val version = chosenVersion()
                 val read = e.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..3999
                 when {
                     // Manche Quellen liefern je Abruf eine andere Datei, Springen geht dort schief: neu verpackt über den Server.
-                    read && info?.mode == "direct" -> { use = caps.copy(containers = listOf("none")); load(at, version, audio, burned()) }
+                    read && info?.mode == "direct" -> { use = caps.copy(containers = listOf("none"), readsTracks = false); load(at, version, serverAudio(), burned()) }
                     // Das Gerät kann die Datei doch nicht: umgewandelt anfordern.
-                    !read && use != safeCaps -> { use = safeCaps; load(at, version, audio, burned()) }
+                    !read && use != safeCaps -> { use = safeCaps; load(at, version, serverAudio(), burned()) }
                     else -> fail("Die Wiedergabe ist fehlgeschlagen.", at)
                 }
             }
         })
         scope.launch { while (isActive) { if (target == null) position = now(); delay(500) } }
+    }
+
+    private var picked = false // Fassung von Hand gewählt
+
+    /** Läuft noch nichts, darf der Server auch eine andere Fassung nehmen. */
+    private fun chosenVersion(): String? = if (started || picked) info?.versions?.find { it.selected }?.id else null
+    private fun serverAudio(): Int? = audio?.takeIf { a -> info?.audioTracks?.any { it.index == a && it.own == null } == true }
+
+    /** Ob das Gerät Bild und Ton selbst kann. Fehlt nur der deutsche Ton, zählt das als nein. */
+    private fun playable(tracks: Tracks): Boolean = listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).all { type ->
+        val groups = tracks.groups.filter { it.type == type }
+        val german = groups.filter { it.getTrackFormat(0).language.orEmpty().startsWith("de") }
+        groups.isEmpty() || german.ifEmpty { groups }.any { it.isSupported }
+    }
+
+    /** Kennt der Server die Spuren noch nicht, kommen die Listen aus der Datei selbst. */
+    private fun readTracks(tracks: Tracks) {
+        val i = info ?: return
+        if (i.audioTracks.any { it.own == null } || i.subtitleTracks.any { it.own == null }) return
+        fun list(type: Int, fallback: String) = tracks.groups.filter { it.type == type }.mapIndexedNotNull { n, g ->
+            if (g.isSupported) Track(OWN_TRACKS + n, trackLabel(g.getTrackFormat(0), "$fallback ${n + 1}"), g.isSelected, own = n) else null
+        }
+        val sound = list(C.TRACK_TYPE_AUDIO, "Tonspur")
+        info = i.copy(audioTracks = sound, subtitleTracks = list(C.TRACK_TYPE_TEXT, "Untertitel"))
+        audio = sound.find { it.selected }?.index
+    }
+
+    private fun select(type: Int, n: Int) {
+        val group = player.currentTracks.groups.filter { it.type == type }.getOrNull(n) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
     }
 
     private var resumeAt: Long? = null
@@ -178,7 +220,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         status = "Wird geladen …"
         resumeAt = startMs
         loading = scope.launch {
-            val hint = launch { delay(4_000); status = "Quelle wird geprüft. Beim ersten Mal kann das etwas dauern." }
+            val hint = launch { delay(4_000); status = "Die Verbindung zur Quelle wird aufgebaut …" }
             try {
                 val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, use))
                 info = data
@@ -247,6 +289,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     fun chooseAudio(track: Track) {
         val i = info ?: return
         if (track.index == audio) return
+        track.own?.let { select(C.TRACK_TYPE_AUDIO, it); audio = track.index; return }
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val group = groups.getOrNull(i.audioTracks.indexOfFirst { it.index == track.index })
         if (i.mode == "direct" && groups.size == i.audioTracks.size && group != null && group.isSupported) {
@@ -255,11 +298,17 @@ class PlayerState(context: android.content.Context, private val app: App, privat
             audio = track.index
         } else load(now(), i.versions.find { it.selected }?.id, track.index, burned())
     }
-    private fun burned(): Int? = info?.subtitleTracks?.find { it.index == subtitle && it.url == null }?.index
+    private fun burned(): Int? = info?.subtitleTracks?.find { it.index == subtitle && it.url == null && it.own == null }?.index
 
     fun chooseSubtitle(track: Track?) {
         val i = info ?: return
         if (track?.index == subtitle) return
+        if (i.subtitleTracks.any { it.own != null }) {
+            subtitle = track?.index
+            if (track?.own != null) select(C.TRACK_TYPE_TEXT, track.own)
+            else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            return
+        }
         if (burned() != null || track != null && track.url == null) return load(now(), i.versions.find { it.selected }?.id, audio, track?.index ?: -1)
         val at = now()
         val keep = player.trackSelectionParameters.overrides.values.filter { it.type == C.TRACK_TYPE_AUDIO }
@@ -268,7 +317,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
-    fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) load(now(), version) }
+    fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) { picked = true; use = caps; load(now(), version) } }
 }
 
 @OptIn(UnstableApi::class)
@@ -438,6 +487,19 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
         }
     }
     LaunchedEffect(Unit) { focusSoon(focus) }
+}
+
+/** „Deutsch · Dolby Digital+ · 5.1“ */
+@OptIn(UnstableApi::class)
+fun trackLabel(f: Format, fallback: String): String {
+    val language = f.language?.takeIf { it != "und" }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.GERMAN).replaceFirstChar(Char::uppercase) }
+    val codec = when (f.sampleMimeType) {
+        MimeTypes.AUDIO_AC3 -> "Dolby Digital"; MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital+"; MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"; MimeTypes.AUDIO_AAC -> "AAC"; else -> null
+    }
+    val channels = when (f.channelCount) { 1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> null }
+    val forced = if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) "Erzwungen" else null
+    return listOfNotNull(language ?: f.label ?: fallback, f.label?.takeIf { language != null && !it.equals(language, true) }, codec, channels, forced).joinToString(" · ")
 }
 
 fun clock(ms: Long): String {

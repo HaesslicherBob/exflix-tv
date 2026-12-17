@@ -15,7 +15,7 @@ private val AUDIO = linkedMapOf("aac" to "audio/mp4a-latm", "mp3" to "audio/mpeg
     "ac3" to "audio/ac3", "eac3" to "audio/eac3", "dts" to "audio/vnd.dts", "truehd" to "audio/true-hd")
 
 /** Was jedes Gerät kann: Rückfall, wenn die Originaldatei nicht läuft. */
-val safeCaps = ClientCaps(listOf("mp4"), listOf("h264"), listOf("aac", "mp3"), 20_000_000)
+val safeCaps = ClientCaps(listOf("mp4"), listOf("h264"), listOf("aac", "mp3"), 20_000_000, readsTracks = false)
 
 /** Was dieses Gerät ohne Umwandlung abspielt. Mehrkanalton zählt auch, wenn Fernseher oder Receiver ihn annimmt. */
 @OptIn(UnstableApi::class)

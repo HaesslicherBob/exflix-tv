@@ -33,13 +33,18 @@ android {
         release { signingConfig = signingConfigs.findByName("exflix") }
         debug { applicationIdSuffix = ".debug" }
         // Testvariante neben der Hauptapp: eigene App-ID, Name "Exflix Test", zeigt auf die Testinstanz (hermesagent :8091).
-        // Signiert mit dem Debug-Schlüssel, damit kein Produktivschlüssel nötig ist.
+        // Wie "release" gebaut (nicht debuggbar, R8-optimiert; Debug-Builds sind mit Compose spürbar träge),
+        // aber mit dem Debug-Schlüssel signiert, damit kein Produktivschlüssel nötig ist.
         create("probe") {
-            initWith(getByName("debug"))
+            initWith(getByName("release"))
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".test"
             resValue("string", "app_name", "Exflix Test")
             buildConfigField("String", "DEFAULT_SERVER", "\"http://192.168.1.107:8091\"")
-            matchingFallbacks += "debug"
+            matchingFallbacks += "release"
         }
     }
     compileOptions {

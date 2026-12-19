@@ -32,7 +32,7 @@ android {
     buildTypes {
         release { signingConfig = signingConfigs.findByName("exflix") }
         debug { applicationIdSuffix = ".debug" }
-        // Testvariante neben der Hauptapp: eigene App-ID, Name "Exflix Test", zeigt auf die Testinstanz (hermesagent :8091).
+        // Testvariante neben der Hauptapp: eigene App-ID, Name "Exflix Test", zeigt auf die Testinstanz (Standardadresse; in der App unter Profil → „Server ändern“ umstellbar und gespeichert).
         // Wie "release" gebaut (nicht debuggbar, R8-optimiert; Debug-Builds sind mit Compose spürbar träge),
         // aber mit dem Debug-Schlüssel signiert, damit kein Produktivschlüssel nötig ist.
         create("probe") {
@@ -43,7 +43,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".test"
             resValue("string", "app_name", "Exflix Test")
-            buildConfigField("String", "DEFAULT_SERVER", "\"http://192.168.1.107:8091\"")
+            buildConfigField("String", "DEFAULT_SERVER", "\"http://192.168.1.119:8091\"")
             matchingFallbacks += "release"
         }
     }

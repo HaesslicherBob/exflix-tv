@@ -56,6 +56,9 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun library(kind: String, query: List<Pair<String, String?>>): LibraryPage =
         get("library/$kind", *query.toTypedArray())
     suspend fun flag(id: String, flag: String, on: Boolean): Flags = send("PUT", "items/$id/$flag", FlagRequest(profileId, on))
+    suspend fun downloads(): DownloadList = get("downloads", profile = false)
+    suspend fun download(itemId: String): DownloadStarted = send("POST", "items/$itemId/download", Empty())
+    suspend fun downloadControl(id: Int, action: String): Ok = send("POST", "downloads/$id/$action", Empty())
     suspend fun playback(request: PlaybackRequest): Playback = send("POST", "playback", request)
 
     /** Läuft auch weiter, wenn der Player schon geschlossen ist. */

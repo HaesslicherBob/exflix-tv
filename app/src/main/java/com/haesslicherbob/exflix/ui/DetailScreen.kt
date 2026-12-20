@@ -26,6 +26,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import com.haesslicherbob.exflix.data.Download
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -125,10 +128,43 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
                 TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false, pick)) }
                 if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }
             }
+            d.playItemId?.let { DownloadButton(it) }
             TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
         }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
+    }
+}
+
+/** Lädt die Datei auf den Server (Medienlotse). Den Text liefert der Server; ohne Download-Funktion fehlt der Knopf. */
+@Composable
+private fun DownloadButton(itemId: String) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var supported by remember { mutableStateOf(true) }
+    var current by remember { mutableStateOf<Download?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(itemId, tick) {
+        try {
+            current = app.api.downloads().items.find { it.itemId == itemId }
+        } catch (e: ApiError) { if (e.status == 501) supported = false }
+        if (current?.status == "wartet" || current?.status == "lädt") { delay(3_000); tick++ }
+    }
+    if (!supported) return
+    TvButton(current?.text ?: "Herunterladen", Modifier.remembered("download"), R.drawable.ic_download) {
+        val now = current
+        scope.launch {
+            try {
+                when {
+                    now == null -> app.api.download(itemId)
+                    now.status == "fertig" -> Unit
+                    now.status == "wartet" || now.status == "lädt" -> app.api.downloadControl(now.id, "pause")
+                    else -> app.api.downloadControl(now.id, "weiter")
+                }
+                tick++
+            } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+        }
     }
 }
 

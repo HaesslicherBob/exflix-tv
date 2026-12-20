@@ -83,4 +83,20 @@ class ApiTest {
         assertNull(Api.serverUrl("  "))
         assertNull(Api.serverUrl("http://a b"))
     }
+
+    @Test fun downloadsListStartAndControl() = runBlocking {
+        answer("""{"ready":true,"neu":1,"items":[{"id":7,"item_id":"a","title":"Matrix","status":"lädt","progress":0.42,"text":"Lädt 42 %"}]}""")
+        val d = api.downloads().items.single()
+        assertEquals(listOf("a", "Lädt 42 %", 0.42f), listOf(d.itemId, d.text, d.progress))
+        assertEquals("/api/v1/downloads", server.takeRequest().path)
+        answer("""{"count":1}""")
+        assertEquals(1, api.download("a").count)
+        val start = server.takeRequest()
+        assertEquals(listOf("POST", "/api/v1/items/a/download"), listOf(start.method, start.path))
+        answer("""{"ok":true}""")
+        api.downloadControl(7, "pause")
+        assertEquals("/api/v1/downloads/7/pause", server.takeRequest().path)
+        answer("""{"detail":"Downloads gibt es nur mit dem Medienlotsen"}""", 501)
+        try { api.downloads(); fail() } catch (e: ApiError) { assertEquals(501, e.status) }
+    }
 }

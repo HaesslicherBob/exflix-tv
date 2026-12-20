@@ -1,6 +1,7 @@
 package com.haesslicherbob.exflix.ui
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -71,7 +72,11 @@ import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.Api
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.ItemList
+import com.haesslicherbob.exflix.data.Card
+import com.haesslicherbob.exflix.data.Images
 import com.haesslicherbob.exflix.data.Profile
+import com.haesslicherbob.exflix.data.WishList
+import com.haesslicherbob.exflix.data.WishSearch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -239,6 +244,71 @@ fun FavoritesScreen(watchlist: Boolean = false) {
                 item("title:${row.id}", { GridItemSpan(maxLineSpan) }) { Heading(row.title, size = 1.7f) }
                 items(row.items, { "${row.id}:${it.id}" }) { c ->
                     CardView(c, Modifier.remembered("${row.id}:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                }
+            }
+        }
+    }
+}
+
+// ---- Wünsche -----------------------------------------------------------------
+
+/** Wunschliste: Titel suchen und wünschen; entschieden wird im Medienlotsen. */
+@Composable
+fun WishesScreen() {
+    val app = LocalApp.current
+    val entry = LocalEntry.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var text by entry.keep("text") { mutableStateOf("") } as MutableState<String>
+    var hits by entry.keep("hits") { mutableStateOf<WishSearch?>(null) } as MutableState<WishSearch?>
+    var searched by entry.keep("searched") { mutableStateOf("") } as MutableState<String>
+    var mine by entry.keep("mine") { mutableStateOf<WishList?>(null) } as MutableState<WishList?>
+    InitialFocus("input")
+    LaunchedEffect(Unit) { if (mine == null) mine = try { app.api.wishes() } catch (e: ApiError) { WishList(emptyList(), e.message) } }
+    LaunchedEffect(text) {
+        val query = text.trim()
+        if (query == searched) return@LaunchedEffect
+        if (query.isEmpty()) { hits = null; searched = ""; return@LaunchedEffect }
+        delay(500)
+        hits = try { app.api.wishSearch(query) } catch (e: ApiError) { WishSearch(emptyList(), e.message) }
+        searched = query
+    }
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+    LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), entry.keep("grid") { LazyGridState() },
+        PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+        item("head", { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+                TextInput(text, { text = it }, "Titel suchen, den du gern hättest", Modifier.width(52.u).remembered("input"))
+            }
+        }
+        hits?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }
+        items(hits?.items.orEmpty(), { "hit:${it.kind}:${it.tmdbId}" }) { h ->
+            val label = when { h.itemId != null -> "In der Bibliothek"; h.wished -> "Schon gewünscht"; else -> "Wünschen" }
+            val c = Card(id = "w${h.tmdbId}", type = if (h.kind == "series") "series" else "movie", title = h.title,
+                subtitle = listOfNotNull(h.year?.toString(), label).joinToString(" · "), images = Images(card = h.image, poster = h.image))
+            CardView(c, Modifier.remembered("hit:${h.kind}:${h.tmdbId}"), width = 12.8.u, poster = true, text = true) {
+                when {
+                    h.itemId != null -> app.go(Screen.Title(h.itemId))
+                    h.wished -> toast("Das hast du dir schon gewünscht")
+                    else -> scope.launch {
+                        try {
+                            mine = app.api.wishAdd(h)
+                            hits = hits?.copy(items = hits!!.items.map { if (it.tmdbId == h.tmdbId && it.kind == h.kind) it.copy(wished = true) else it })
+                            toast("„${h.title}“ gewünscht")
+                        } catch (e: ApiError) { toast(e.message.orEmpty()) }
+                    }
+                }
+            }
+        }
+        item("mine-title", { GridItemSpan(maxLineSpan) }) { Heading("Deine Wünsche", Modifier.padding(top = 2.u), size = 1.7f) }
+        mine?.takeIf { it.items.isEmpty() }?.message?.let { item("mine-empty", { GridItemSpan(maxLineSpan) }) { Label(it, color = Muted) } }
+        for (w in mine?.items.orEmpty()) item("wish:${w.id}", { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(2.u), Alignment.CenterVertically) {
+                Label("${w.title}${w.year?.let { " ($it)" } ?: ""}", Modifier.width(34.u), 1.6f, TextColor)
+                Label(listOf(w.statusText, w.note).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.width(30.u), 1.4f, Muted)
+                if (w.itemId != null) TvButton("Öffnen", Modifier.remembered("wish:${w.id}"), small = true) { app.go(Screen.Title(w.itemId)) }
+                else TvButton("Zurückziehen", Modifier.remembered("wish:${w.id}"), small = true) {
+                    scope.launch { try { mine = app.api.wishRemove(w.id) } catch (e: ApiError) { toast(e.message.orEmpty()) } }
                 }
             }
         }

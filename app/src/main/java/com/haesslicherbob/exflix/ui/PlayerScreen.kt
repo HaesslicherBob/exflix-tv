@@ -354,7 +354,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     val opener = remember { mutableStateOf(play) }
     var focusNext by remember { mutableStateOf(play) }
     val info = state.info
-    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < NEXT_BEFORE_END && state.status == null
+    val lead = info?.outro?.leadMs ?: NEXT_BEFORE_END
+    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < lead && state.status == null
     val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
     val offerSkip = inIntro && !offerNext
     val offer = offerNext || offerSkip
@@ -363,6 +364,15 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     BackHandler { back() }
     LaunchedEffect(touched, state.playing, visible, menu) {
         if (visible && state.playing && menu == null) { delay(HIDE_AFTER); visible = false }
+    }
+    // Abspann eingestellt: Ohne Eingabe nach der Frist zur nächsten Folge. Jede Taste (touched) hebt das auf; am Ende der Folge geht es ohnehin weiter.
+    LaunchedEffect(offerNext) {
+        val wait = info?.outro?.autoMs ?: 0
+        if (!offerNext || wait <= 0) return@LaunchedEffect
+        val seen = touched
+        delay(wait)
+        val next = info?.next
+        if (next != null && touched == seen && state.playing && state.error == null && menu == null) app.replace(Screen.Player(next.id, false))
     }
     LaunchedEffect(visible, menu, state.error, offer) {
         if (state.error != null || menu != null) return@LaunchedEffect

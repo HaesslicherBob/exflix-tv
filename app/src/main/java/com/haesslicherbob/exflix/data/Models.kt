@@ -5,7 +5,9 @@ import kotlinx.serialization.Serializable
 
 // Vertrag: API.md im Backend. Texte kommen fertig vom Server und werden unverändert angezeigt.
 
-@Serializable data class Status(val name: String = "Exflix", val version: String, val ready: Boolean)
+@Serializable data class Status(val name: String = "Exflix", val version: String, val ready: Boolean, val trailers: String = "off")
+@Serializable data class Trailer(
+    val key: String, val name: String, @SerialName("watch_url") val watchUrl: String, @SerialName("stream_url") val streamUrl: String? = null)
 
 @Serializable data class Profile(
     val id: String, val name: String, val initial: String, val color: String, val avatar: String? = null)

@@ -238,7 +238,7 @@ fun FavoritesScreen(watchlist: Boolean = false) {
         InitialFocus(list.rows.firstOrNull()?.let { "${it.id}:${it.items.first().id}" } ?: "none", list.rows.isNotEmpty())
         LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxSize(), LocalEntry.current.keep("grid") { LazyGridState() },
             PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(1.u)) {
-            item("head", { GridItemSpan(maxLineSpan) }) { Heading(if (watchlist) "Merkliste" else "Favoriten", size = 2.8f) }
+            item("head", { GridItemSpan(maxLineSpan) }) { Heading("Meine Liste", size = 2.8f) }
             list.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Label(it, color = TextColor, lines = 2) } }
             for (row in list.rows) {
                 item("title:${row.id}", { GridItemSpan(maxLineSpan) }) { Heading(row.title, size = 1.7f) }
@@ -305,8 +305,9 @@ fun WishesScreen() {
         for (w in mine?.items.orEmpty()) item("wish:${w.id}", { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(2.u), Alignment.CenterVertically) {
                 Label("${w.title}${w.year?.let { " ($it)" } ?: ""}", Modifier.width(34.u), 1.6f, TextColor)
-                Label(listOf(w.statusText, w.note).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.width(30.u), 1.4f, Muted)
-                if (w.itemId != null) TvButton("Öffnen", Modifier.remembered("wish:${w.id}"), small = true) { app.go(Screen.Title(w.itemId)) }
+                val ready = w.status == "verfuegbar"
+                Label(listOf(if (ready) "✓ ${w.statusText}" else w.statusText, w.note).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.width(30.u), 1.4f, if (ready) TextColor else Muted)
+                if (w.itemId != null) TvButton(if (ready) "Jetzt ansehen" else "Öffnen", Modifier.remembered("wish:${w.id}"), small = true) { app.go(Screen.Title(w.itemId)) }
                 else TvButton("Zurückziehen", Modifier.remembered("wish:${w.id}"), small = true) {
                     scope.launch { try { mine = app.api.wishRemove(w.id) } catch (e: ApiError) { toast(e.message.orEmpty()) } }
                 }

@@ -123,6 +123,9 @@ interface Title {
     @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null, val intro: Intro? = null, val outro: Outro? = null,
     @SerialName("report_interval_ms") val reportIntervalMs: Long = 10_000,
     @SerialName("seek_step_ms") val seekStepMs: Long = 10_000)
+@Serializable data class ProgressResult(
+    val saved: Boolean = false, val played: Boolean = false,
+    @SerialName("time_left_s") val timeLeftS: Int? = null, @SerialName("time_message") val timeMessage: String? = null)
 @Serializable data class ProgressRequest(
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("session_id") val sessionId: String, val event: String,

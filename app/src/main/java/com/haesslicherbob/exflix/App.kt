@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.haesslicherbob.exflix.data.Api
+import com.haesslicherbob.exflix.data.AppUpdate
 import com.haesslicherbob.exflix.data.Profile
 import com.haesslicherbob.exflix.data.json
 
@@ -23,6 +24,7 @@ sealed interface Screen {
     data object Search : Screen
     data class Title(val id: String) : Screen
     data class Person(val id: String) : Screen
+    data class Update(val update: AppUpdate) : Screen
     data class Player(val id: String, val restart: Boolean, val version: String? = null) : Screen
 }
 
@@ -50,6 +52,19 @@ class App(context: Context) {
         profile = prefs.getString("profile", null)?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }
         profile?.let { api.profileId = it.id }
         stack += Entry(if (!prefs.contains("server")) Screen.Server else if (profile == null) Screen.Profiles else Screen.Home)
+    }
+
+    /** Sucht eine neuere App-Version auf dem Server. */
+    suspend fun findUpdate(context: Context): AppUpdate? = Updater.newer(api.appUpdate(context.packageName), BuildConfig.VERSION_CODE)
+
+    private var checked = false
+
+    /** Einmal je Start: gibt es etwas Neues, erscheint der Hinweis, solange noch niemand etwas geöffnet hat. */
+    suspend fun checkUpdateOnce(context: Context) {
+        if (checked) return
+        checked = true
+        val found = runCatching { findUpdate(context) }.getOrNull() ?: return
+        if (stack.size == 1 && stack[0].screen.let { it == Screen.Home || it == Screen.Profiles }) go(Screen.Update(found))
     }
 
     fun go(screen: Screen) { stack += Entry(screen) }

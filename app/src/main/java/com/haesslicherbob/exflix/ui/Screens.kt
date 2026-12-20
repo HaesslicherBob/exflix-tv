@@ -139,6 +139,9 @@ fun ServerScreen() {
 fun ProfileScreen() {
     val app = LocalApp.current
     val state = loaded("profiles") { app.api.profiles() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var note by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
         if (state.value == null) Box(Modifier.height(30.u)) { Content(state) {} }
         state.value?.let { list ->
@@ -163,7 +166,18 @@ fun ProfileScreen() {
             }
         }
         Spacer(Modifier.height(4.u))
-        TvButton("Server ändern", Modifier.remembered("server"), small = true) { app.go(Screen.Server) }
+        Row(horizontalArrangement = Arrangement.spacedBy(1.2.u)) {
+            TvButton("Server ändern", Modifier.remembered("server"), small = true) { app.go(Screen.Server) }
+            TvButton("Nach Update suchen", Modifier.remembered("update"), small = true) {
+                if (note == "Suche läuft …") return@TvButton
+                note = "Suche läuft …"
+                scope.launch {
+                    note = try { app.findUpdate(context)?.let { app.go(Screen.Update(it)); "" } ?: "Die App ist aktuell (Version ${BuildConfig.VERSION_NAME})." }
+                    catch (e: ApiError) { e.message.orEmpty() }
+                }
+            }
+        }
+        Label(note, Modifier.padding(top = 1.2.u).height(2.4.u), color = TextColor)
     }
 }
 

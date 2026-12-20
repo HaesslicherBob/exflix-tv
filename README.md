@@ -20,3 +20,14 @@ Ergebnis: `app/build/outputs/apk/release/app-release.apk`. Signiert wird mit dem
 - `scripts/icons.py`: Symbole aus der Weboberfläche übernehmen
 
 Kann das Gerät eine Datei nicht lesen, fordert der Player sie einmal über den Server neu verpackt oder umgewandelt an.
+
+## Aktualisierung in der App
+
+Beim Start fragt die App den Server (`GET /api/v1/app/update?app=<App-ID>`). Ist die dort hinterlegte `version_code`
+höher als die installierte, erscheint ein Hinweis; „Jetzt installieren“ lädt die APK (Größe und SHA-256 werden geprüft)
+und öffnet den Installationsdialog von Android. Beim ersten Mal fragt Android, ob Exflix „unbekannte Apps installieren“
+darf. Manuell: Profil-Bildschirm → „Nach Update suchen“. Die neue APK muss mit demselben Schlüssel signiert sein.
+
+Bereitstellen (nach `assembleRelease`, `versionCode` in `app/build.gradle.kts` erhöhen):
+
+    scripts/publish-update.sh app/build/outputs/apk/release/app-release.apk com.haesslicherbob.exflix <Server-Datenordner>/apk "Was ist neu"

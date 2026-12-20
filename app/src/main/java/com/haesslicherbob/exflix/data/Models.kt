@@ -105,6 +105,9 @@ interface Title {
     /** Platz in der Datei, wenn der Player die Spur selbst gelesen hat. */ @kotlinx.serialization.Transient val own: Int? = null)
 @Serializable data class Version(val id: String, val label: String, val selected: Boolean = false, val source: String = "",
     val details: List<String> = emptyList(), val available: Boolean = true, val note: String? = null)
+@Serializable data class AppUpdate(
+    @SerialName("version_code") val versionCode: Int, @SerialName("version_name") val versionName: String,
+    val notes: String = "", val size: Long, val sha256: String, val url: String)
 @Serializable data class Intro(@SerialName("start_ms") val startMs: Long, @SerialName("end_ms") val endMs: Long)
 @Serializable data class Outro(@SerialName("lead_ms") val leadMs: Long, @SerialName("auto_ms") val autoMs: Long = 0)
 @Serializable data class Playback(

@@ -120,4 +120,12 @@ class ApiTest {
         assertEquals(listOf("k1", "https://www.youtube.com/watch?v=k1", null), listOf(t.key, t.watchUrl, t.streamUrl))
         assertTrue(server.takeRequest().path!!.startsWith("/api/v1/items/a/trailer?"))
     }
+
+    @Test fun playbackCarriesOutro() = runBlocking {
+        answer("""{"item_id":"a","session_id":"d.s","title":"T","mode":"direct","url":"/x","start_ms":0,"versions":[],"audio_tracks":[],
+            "subtitle_tracks":[],"outro":{"lead_ms":45000,"auto_ms":8000}}""")
+        val caps = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000)
+        val outro = api.playback(PlaybackRequest("a", "p1", client = caps)).outro!!
+        assertEquals(listOf(45_000L, 8_000L), listOf(outro.leadMs, outro.autoMs))
+    }
 }

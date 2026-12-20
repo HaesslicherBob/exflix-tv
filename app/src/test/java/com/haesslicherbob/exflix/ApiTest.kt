@@ -117,6 +117,17 @@ class ApiTest {
         assertNull(api.playback(PlaybackRequest("b", "p1", client = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000))).intro)
     }
 
+    @Test fun hideFromContinueWatching() = runBlocking {
+        answer("""{"id":"m1","type":"movie","title":"Film","continue_label":"Aus Weiterschauen entfernen","images":{}}""")
+        assertEquals("Aus Weiterschauen entfernen", api.item("m1").continueLabel)
+        server.takeRequest()
+        answer("""{"ok":true}""")
+        assertTrue(api.hideContinue("m1").ok)
+        val r = server.takeRequest()
+        assertEquals("DELETE", r.method)
+        assertEquals("/api/v1/items/m1/continue?profile_id=p1", r.path)
+    }
+
     @Test fun trailerAndStatusFlag() = runBlocking {
         answer("""{"name":"Exflix","version":"1","ready":true,"trailers":"embed"}""")
         assertEquals("embed", api.status().trailers)

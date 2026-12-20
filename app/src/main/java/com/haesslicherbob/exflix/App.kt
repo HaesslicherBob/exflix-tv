@@ -25,7 +25,8 @@ sealed interface Screen {
     data object Watchlist : Screen
     data object Wishes : Screen
     data object Live : Screen
-    data class LivePlayer(val id: String) : Screen
+    /** [catchupStart]: Beginn einer Sendung aus dem Archiv (Unix-Sekunden), sonst live. */
+    data class LivePlayer(val id: String, val catchupStart: Double? = null) : Screen
     data object Search : Screen
     data class Title(val id: String) : Screen
     data class Person(val id: String) : Screen

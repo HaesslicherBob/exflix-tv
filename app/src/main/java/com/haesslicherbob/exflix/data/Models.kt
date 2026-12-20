@@ -149,12 +149,12 @@ interface Title {
     @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?)
 
 /** Eine Sendung; Zeiten in Unix-Sekunden. */
-@Serializable data class LiveShow(val title: String, val start: Double, val stop: Double, val description: String? = null, @SerialName("has_image") val hasImage: Boolean = false)
+@Serializable data class LiveShow(val title: String, val start: Double, val stop: Double, val description: String? = null, @SerialName("has_image") val hasImage: Boolean = false, val catchup: Boolean = false)
 /** Bild eines Senders oder einer Sendung; [age]: Alter in Sekunden (bei Standbildern). */
 class LiveImage(val bytes: ByteArray, val age: Int)
 @Serializable data class LiveChannel(
     val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList(),
-    val now: LiveShow? = null, val next: LiveShow? = null)
+    val now: LiveShow? = null, val next: LiveShow? = null, @SerialName("archive_days") val archiveDays: Int = 0)
 /** [time]: Uhr des Servers in Unix-Sekunden; die Box-Uhr geht oft falsch. */
 @Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null)
 @Serializable data class LiveStream(val id: String, val label: String, val disturbed: Boolean = false)

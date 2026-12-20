@@ -81,6 +81,7 @@ import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.Playback
 import com.haesslicherbob.exflix.data.PlaybackRequest
+import com.haesslicherbob.exflix.data.ProgressResult
 import com.haesslicherbob.exflix.data.ProgressRequest
 import com.haesslicherbob.exflix.data.Track
 import com.haesslicherbob.exflix.deviceCaps
@@ -101,6 +102,7 @@ private const val NEXT_BEFORE_END = 25_000L
 @OptIn(UnstableApi::class)
 class PlayerState(context: android.content.Context, private val app: App, private val id: String, private val scope: CoroutineScope,
                   private val leave: () -> Unit, private val playNext: (String) -> Unit) {
+    private val appContext = context.applicationContext
     private val caps = deviceCaps(context)
     val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         // Der Server prüft eine Quelle beim ersten Mal, das kann dauern.
@@ -260,7 +262,20 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     private fun report(event: String) {
         val i = info ?: return
-        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }))
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }),
+            { r -> if (event != "stop") scope.launch { watchTime(r) } })
+    }
+
+    private var warned = 0
+    /** Tageslimit und Schlafenszeit (Medienlotse): Hinweis bei 5 und 1 Minute, bei 0 endet die Wiedergabe. */
+    private fun watchTime(r: ProgressResult) {
+        val left = r.timeLeftS ?: return
+        if (info == null) return
+        when {
+            left <= 0 -> { val text = r.timeMessage ?: "Die Fernsehzeit ist aufgebraucht."; finish(); status = null; error = text }
+            left <= 60 && warned < 2 -> { warned = 2; Toast.makeText(appContext, "Noch eine Minute Fernsehzeit", Toast.LENGTH_LONG).show() }
+            left <= 300 && warned < 1 -> { warned = 1; Toast.makeText(appContext, "Noch ${(left + 59) / 60} Minuten Fernsehzeit", Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun finish() {

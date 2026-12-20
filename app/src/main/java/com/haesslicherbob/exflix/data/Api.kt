@@ -70,8 +70,11 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun playback(request: PlaybackRequest): Playback = send("POST", "playback", request)
 
     /** Läuft auch weiter, wenn der Player schon geschlossen ist. */
-    fun report(request: ProgressRequest) {
-        val job = background.launch { runCatching { call(request("POST", "progress", json.encodeToString(request))) } }
+    fun report(request: ProgressRequest, onResult: (ProgressResult) -> Unit = {}) {
+        val job = background.launch {
+            runCatching { call(request("POST", "progress", json.encodeToString(request))) }.getOrNull()
+                ?.let { runCatching { json.decodeFromString<ProgressResult>(it) }.getOrNull() }?.let(onResult)
+        }
         if (request.event == "stop") stopping = job
     }
 

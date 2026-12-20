@@ -35,7 +35,7 @@ interface Title {
     override val images: Images = Images(),
     @SerialName("position_ms") val positionMs: Long = 0, val progress: Float? = null,
     @SerialName("progress_text") override val progressText: String? = null,
-    val played: Boolean = false, val favorite: Boolean = false, val badge: String? = null,
+    val played: Boolean = false, val favorite: Boolean = false, val watchlist: Boolean = false, val badge: String? = null,
     @SerialName("play_label") val playLabel: String = "Abspielen") : Title
 
 @Serializable data class Row(val id: String, val title: String, val items: List<Card>)
@@ -62,7 +62,8 @@ interface Title {
 @Serializable data class FlagRequest(@SerialName("profile_id") val profileId: String, val on: Boolean)
 @Serializable data class Flags(
     val favorite: Boolean, @SerialName("favorite_label") val favoriteLabel: String,
-    val played: Boolean, @SerialName("played_label") val playedLabel: String)
+    val played: Boolean, @SerialName("played_label") val playedLabel: String,
+    val watchlist: Boolean = false, @SerialName("watchlist_label") val watchlistLabel: String = "")
 
 @Serializable class Empty
 @Serializable data class Ok(val ok: Boolean = true)
@@ -89,6 +90,7 @@ interface Title {
     @SerialName("selected_season_id") val selectedSeasonId: String? = null,
     @SerialName("play_item_id") val playItemId: String? = null, @SerialName("play_hint") val playHint: String? = null,
     @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "",
+    @SerialName("watchlist_label") val watchlistLabel: String = "", val watchlist: Boolean = false,
     val versions: List<Version> = emptyList()) : Title
 @Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
 

@@ -111,7 +111,8 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
     fun flag(name: String, on: Boolean) = scope.launch {
         try {
             val f = app.api.flag(d.id, name, on)
-            changed(d.copy(favorite = f.favorite, favoriteLabel = f.favoriteLabel, played = f.played, playedLabel = f.playedLabel))
+            changed(d.copy(favorite = f.favorite, favoriteLabel = f.favoriteLabel, played = f.played, playedLabel = f.playedLabel,
+                watchlist = f.watchlist, watchlistLabel = f.watchlistLabel.ifEmpty { d.watchlistLabel }))
         } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
     }
     Column(Modifier.padding(start = SafeX, end = SafeX, top = 5.u, bottom = .6.u)) {
@@ -134,6 +135,8 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
             d.playItemId?.let { DownloadButton(it) }
             TrailerButton(d.id)
             TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
+            if (d.watchlistLabel.isNotEmpty())
+                TvButton(d.watchlistLabel, Modifier.remembered("watchlist"), if (d.watchlist) R.drawable.ic_bookmark_full else R.drawable.ic_bookmark) { flag("watchlist", !d.watchlist) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
         }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }

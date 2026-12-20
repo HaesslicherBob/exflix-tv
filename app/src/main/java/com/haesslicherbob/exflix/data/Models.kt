@@ -146,3 +146,7 @@ interface Title {
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("session_id") val sessionId: String, val event: String,
     @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?)
+
+@Serializable data class LiveChannel(
+    val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList())
+@Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList())

@@ -24,6 +24,8 @@ sealed interface Screen {
     data object Favorites : Screen
     data object Watchlist : Screen
     data object Wishes : Screen
+    data object Live : Screen
+    data class LivePlayer(val id: String) : Screen
     data object Search : Screen
     data class Title(val id: String) : Screen
     data class Person(val id: String) : Screen
@@ -50,6 +52,10 @@ class App(context: Context) {
         private set
     var profile by mutableStateOf<Profile?>(null)
         private set
+
+    /** Zuletzt gezeigte Senderliste (mit Kategorie und Suche), in dieser Reihenfolge zappt Hoch/Runter. */
+    var live: com.haesslicherbob.exflix.data.LiveList? = null
+    var liveOrder: List<String> = emptyList()
 
     init {
         profile = prefs.getString("profile", null)?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }

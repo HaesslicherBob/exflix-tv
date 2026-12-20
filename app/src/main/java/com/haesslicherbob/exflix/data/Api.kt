@@ -53,6 +53,9 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun search(text: String): ItemList = get("search", "q" to text)
     suspend fun favorites(): RowList = get("favorites")
     suspend fun watchlist(): RowList = get("watchlist")
+    suspend fun live(): LiveList = get("live")
+    /** MPEG-TS-Strom eines Senders (läuft, bis der Player schließt). */
+    fun liveStream(id: String): String = base.newBuilder().addPathSegments("api/v1/live/$id/stream").addQueryParameter("profile_id", profileId).build().toString()
     suspend fun wishes(): WishList = get("wishes")
     suspend fun wishSearch(text: String): WishSearch = get("wishes/search", "q" to text)
     suspend fun wishAdd(hit: WishHit): WishList = send("POST", "wishes", WishRequest(profileId, hit.kind, hit.tmdbId, hit.title, hit.year, hit.imagePath))

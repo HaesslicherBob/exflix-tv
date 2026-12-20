@@ -92,7 +92,7 @@ fun DetailScreen(id: String) {
                     if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
                 }
                 if (d.cast.isNotEmpty()) item("cast") {
-                    CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) } }
+                    CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) { app.go(Screen.Person(it.id)) } } }
                 }
                 similar.value?.items?.takeIf { it.isNotEmpty() }?.let { list ->
                     item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(Screen.Title(it.id)) } }
@@ -231,9 +231,9 @@ private fun EpisodeRow(series: String, season: String) {
 }
 
 @Composable
-private fun PersonView(p: Person) {
+private fun PersonView(p: Person, onClick: () -> Unit) {
     Column(Modifier.width(9.u), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface({}, Modifier.size(7.6.u).remembered("person:${p.id}"), shape = ClickableSurfaceDefaults.shape(CircleShape),
+        Surface(onClick, Modifier.size(7.6.u).remembered("person:${p.id}"), shape = ClickableSurfaceDefaults.shape(CircleShape),
             colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, SurfaceColor, TextColor), scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = CircleShape))) {
             Picture(p.image, 200, p.name.take(1), Modifier.fillMaxSize().clip(CircleShape))

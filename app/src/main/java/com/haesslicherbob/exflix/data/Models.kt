@@ -70,6 +70,9 @@ interface Title {
 @Serializable data class DownloadStarted(val count: Int = 0)
 
 @Serializable data class Person(val id: String, val name: String, val role: String? = null, val image: String? = null)
+@Serializable data class PersonDetail(
+    val id: String, val name: String, val image: String? = null, val biography: String? = null,
+    val facts: List<String> = emptyList(), val items: List<Card> = emptyList(), val message: String? = null)
 @Serializable data class Season(val id: String, val title: String, val played: Boolean = false)
 @Serializable data class Detail(
     override val id: String, override val title: String, override val subtitle: String? = null,

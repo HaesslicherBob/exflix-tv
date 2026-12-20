@@ -72,6 +72,7 @@ private fun Current(app: App) {
                 is Screen.Browse -> MenuFrame(s) { StartScreen(s.kind) }
                 is Screen.Library -> MenuFrame(s) { LibraryScreen(s.kind, s.genre) }
                 Screen.Favorites -> MenuFrame(s) { FavoritesScreen() }
+                Screen.Watchlist -> MenuFrame(s) { FavoritesScreen(watchlist = true) }
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
                 is Screen.Title -> DetailScreen(s.id)
                 is Screen.Person -> PersonScreen(s.id)

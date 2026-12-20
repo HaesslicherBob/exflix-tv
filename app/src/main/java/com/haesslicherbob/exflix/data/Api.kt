@@ -52,6 +52,7 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun episodes(id: String, season: String): Episodes = fresh { get("series/$id/episodes", "season_id" to season) }
     suspend fun search(text: String): ItemList = get("search", "q" to text)
     suspend fun favorites(): RowList = get("favorites")
+    suspend fun watchlist(): RowList = get("watchlist")
     suspend fun options(kind: String, library: String?): LibraryOptions = get("library/$kind/options", "library_id" to library)
     suspend fun findOptions(kind: String, filter: String, text: String, library: String?): List<Option> =
         get("library/$kind/options/$filter", "q" to text, "library_id" to library)

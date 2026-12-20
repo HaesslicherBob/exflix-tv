@@ -226,14 +226,14 @@ fun PinScreen(profile: Profile) {
 // ---- Favoriten ---------------------------------------------------------------
 
 @Composable
-fun FavoritesScreen() {
+fun FavoritesScreen(watchlist: Boolean = false) {
     val app = LocalApp.current
-    val state = loaded("favorites") { app.api.favorites() }
+    val state = loaded(if (watchlist) "watchlist" else "favorites") { if (watchlist) app.api.watchlist() else app.api.favorites() }
     Content(state) { list ->
         InitialFocus(list.rows.firstOrNull()?.let { "${it.id}:${it.items.first().id}" } ?: "none", list.rows.isNotEmpty())
         LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxSize(), LocalEntry.current.keep("grid") { LazyGridState() },
             PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(1.u)) {
-            item("head", { GridItemSpan(maxLineSpan) }) { Heading("Favoriten", size = 2.8f) }
+            item("head", { GridItemSpan(maxLineSpan) }) { Heading(if (watchlist) "Merkliste" else "Favoriten", size = 2.8f) }
             list.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Label(it, color = TextColor, lines = 2) } }
             for (row in list.rows) {
                 item("title:${row.id}", { GridItemSpan(maxLineSpan) }) { Heading(row.title, size = 1.7f) }

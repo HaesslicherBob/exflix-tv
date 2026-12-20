@@ -53,6 +53,10 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun search(text: String): ItemList = get("search", "q" to text)
     suspend fun favorites(): RowList = get("favorites")
     suspend fun watchlist(): RowList = get("watchlist")
+    suspend fun wishes(): WishList = get("wishes")
+    suspend fun wishSearch(text: String): WishSearch = get("wishes/search", "q" to text)
+    suspend fun wishAdd(hit: WishHit): WishList = send("POST", "wishes", WishRequest(profileId, hit.kind, hit.tmdbId, hit.title, hit.year, hit.imagePath))
+    suspend fun wishRemove(id: Int): WishList = send("DELETE", "wishes/$id?profile_id=$profileId", Empty())
     suspend fun options(kind: String, library: String?): LibraryOptions = get("library/$kind/options", "library_id" to library)
     suspend fun findOptions(kind: String, filter: String, text: String, library: String?): List<Option> =
         get("library/$kind/options/$filter", "q" to text, "library_id" to library)

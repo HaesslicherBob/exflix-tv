@@ -45,6 +45,18 @@ interface Title {
     val hero: Card? = null, val rows: List<Row>, @SerialName("all_label") val allLabel: String? = null,
     val genre: String? = null, val genres: List<String> = emptyList(), val message: String? = null)
 
+@Serializable data class Wish(
+    val id: Int, val kind: String, @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null, val image: String? = null,
+    val status: String, @SerialName("status_text") val statusText: String, val note: String = "", @SerialName("item_id") val itemId: String? = null)
+@Serializable data class WishList(val items: List<Wish>, val message: String? = null)
+@Serializable data class WishHit(
+    val kind: String, @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null, val image: String? = null, val overview: String? = null,
+    @SerialName("item_id") val itemId: String? = null, val wished: Boolean = false, @SerialName("image_path") val imagePath: String? = null)
+@Serializable data class WishSearch(val items: List<WishHit>, val message: String? = null)
+@Serializable data class WishRequest(
+    @SerialName("profile_id") val profileId: String, val kind: String, @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null,
+    @SerialName("image_path") val imagePath: String? = null)
+
 @Serializable data class RowList(val rows: List<Row>, val message: String? = null)
 @Serializable data class ItemList(val items: List<Card>, val message: String? = null)
 

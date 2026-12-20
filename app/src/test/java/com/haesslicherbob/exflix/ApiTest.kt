@@ -38,6 +38,14 @@ class ApiTest {
         assertTrue(api.image(card.images.card, 400)!!.endsWith("/api/v1/img/a?type=Primary&w=400"))
     }
 
+    @Test fun personComesWithFactsAndTitles() = runBlocking {
+        answer("""{"id":"p","name":"Anna","image":"/api/v1/img/p?type=Primary&tag=p","biography":"Leben","facts":["Geboren: 3. Februar 1980 (45 Jahre)"],"extra":1,
+            "items":[{"id":"a","type":"movie","title":"Matrix","meta":["als Eva","1999"],"images":{"poster":"/api/v1/img/a?type=Primary"}}],"message":null}""")
+        val p = api.person("p")
+        assertEquals(listOf("Anna", "Leben", "Matrix", "als Eva"), listOf(p.name, p.biography, p.items.single().title, p.items.single().meta.first()))
+        assertEquals("/api/v1/persons/p?profile_id=p1", server.takeRequest().path)
+    }
+
     @Test fun filtersAreRepeatedAndEncoded() = runBlocking {
         answer("""{"items":[],"total":0,"total_text":"0 Filme","start":0,"next_start":null,"message":"Nichts"}""")
         api.library("movies", listOf("f" to "genre:Action & Co", "f" to "year:1980s", "letter" to null))

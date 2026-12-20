@@ -5,6 +5,7 @@ import com.haesslicherbob.exflix.data.LiveChannel
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
 import com.haesslicherbob.exflix.ui.filterChannels
+import com.haesslicherbob.exflix.ui.imageAgeText
 import com.haesslicherbob.exflix.ui.minutesText
 import com.haesslicherbob.exflix.ui.rangeText
 import com.haesslicherbob.exflix.ui.relativeText
@@ -103,6 +104,23 @@ class LiveTest {
         assertEquals("POST", r.method)
         assertEquals("/api/v1/live/3/streams", r.path)
         assertEquals("""{"profile_id":"p1","stream":"10"}""", r.body.readUtf8())
+        server.shutdown()
+    }
+
+    @Test fun previewImageAndAgeText() = runBlocking {
+        val server = MockWebServer().apply { start() }
+        server.enqueue(MockResponse().setHeader("X-Alter", "300").setBody("JPEG"))
+        server.enqueue(MockResponse().setResponseCode(404))
+        val api = Api(server.url("/").toString()).apply { profileId = "p1" }
+        val img = api.livePreview("3")!!
+        assertEquals(300, img.age)
+        assertEquals("JPEG", String(img.bytes))
+        assertEquals("/api/v1/live/3/preview?profile_id=p1", server.takeRequest().path)
+        assertNull(api.liveProgrammeImage("3", 100.0))
+        assertEquals("/api/v1/live/3/programme-image?profile_id=p1&start=100.0", server.takeRequest().path)
+        assertEquals("", imageAgeText(30))
+        assertEquals("Standbild von vor 5 Min.", imageAgeText(300))
+        assertEquals("Standbild von vor 2 Std.", imageAgeText(7200))
         server.shutdown()
     }
 }

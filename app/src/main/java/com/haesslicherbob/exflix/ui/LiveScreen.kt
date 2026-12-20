@@ -79,6 +79,14 @@ import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.LiveChannel
 import com.haesslicherbob.exflix.data.LiveEpg
+import com.haesslicherbob.exflix.data.LiveImage
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
 import com.haesslicherbob.exflix.data.LiveStreams
@@ -229,6 +237,7 @@ fun LiveScreen() {
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(.6.u)) {
+                    if (channel != null) LiveShot(channel, detail)
                     if (channel != null) Label("${channel.number?.let { "$it  " }.orEmpty()}${channel.name}", color = Muted)
                     if (detail != null) {
                         Heading(detail.title, size = 2f, lines = 2)
@@ -239,6 +248,43 @@ fun LiveScreen() {
             }
         }
     }
+}
+
+/** Vorschau: Standbild (nur aus einem Strom, der ohnehin läuft, oder das zuletzt gesicherte), sonst Sendungsbild, sonst Senderlogo. */
+@Composable
+private fun LiveShot(channel: LiveChannel, show: LiveShow?) {
+    val app = LocalApp.current
+    val cache = remember { mutableMapOf<String, Pair<Long, LiveImage?>>() }
+    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(channel.id, show?.start) {
+        image = null; note = ""
+        delay(300)   // beim Durchblättern nicht jeden Sender abfragen
+        val hit = cache[channel.id]?.takeIf { System.currentTimeMillis() - it.first < 20_000 }
+        val preview = if (hit != null) hit.second else app.api.livePreview(channel.id).also { cache[channel.id] = System.currentTimeMillis() to it }
+        val got = preview ?: show?.takeIf { it.hasImage }?.let { app.api.liveProgrammeImage(channel.id, it.start) }
+        image = got?.let { withContext(Dispatchers.Default) { decodeImage(it.bytes) } }
+        note = if (preview != null) imageAgeText(preview.age) else ""
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), Alignment.Center) {
+        val img = image
+        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (channel.logo != null) AsyncImage(app.api.url(channel.logo), null, Modifier.fillMaxSize().padding(2.u), contentScale = ContentScale.Fit)
+        if (note.isNotEmpty()) Label(note, Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(.8.u, .2.u), 1.2f)
+    }
+}
+
+internal fun imageAgeText(age: Int): String = when {
+    age < 90 -> ""
+    age < 3600 -> "Standbild von vor ${Math.round(age / 60f)} Min."
+    else -> "Standbild von vor ${minutesText(Math.round(age / 60f).toLong())}"
+}
+
+private fun decodeImage(bytes: ByteArray): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val opts = BitmapFactory.Options().apply { inSampleSize = if (bounds.outWidth > 1400) 2 else 1 }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
 }
 
 // ---- Wiedergabe --------------------------------------------------------------

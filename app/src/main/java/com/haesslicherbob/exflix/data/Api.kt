@@ -55,6 +55,18 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun watchlist(): RowList = get("watchlist")
     suspend fun live(): LiveList = get("live")
     suspend fun liveEpg(id: String): LiveEpg = get("live/$id/epg")
+    /** Standbild aus einem Strom, der ohnehin läuft, sonst das zuletzt gesicherte; null ohne Bild. Belegt nie einen Anbieterplatz. */
+    suspend fun livePreview(id: String): LiveImage? = fetchImage("live/$id/preview")
+    suspend fun liveProgrammeImage(id: String, start: Double): LiveImage? = fetchImage("live/$id/programme-image", "start" to start.toString())
+    private suspend fun fetchImage(path: String, vararg query: Pair<String, String>): LiveImage? = withContext(Dispatchers.IO) {
+        val url = base.newBuilder().addPathSegments("api/v1/$path").addQueryParameter("profile_id", profileId)
+        for ((k, v) in query) url.addQueryParameter(k, v)
+        runCatching {
+            client.newCall(Request.Builder().url(url.build()).build()).execute().use { r ->
+                if (!r.isSuccessful) null else LiveImage(r.body!!.bytes(), r.header("X-Alter")?.toIntOrNull() ?: 0)
+            }
+        }.getOrNull()
+    }
     suspend fun liveStreams(id: String): LiveStreams = get("live/$id/streams")
     /** Schaltet den Strom des Senders um (für alle, die ihn gerade sehen). */
     suspend fun liveSelect(id: String, stream: String): Empty = send("POST", "live/$id/streams", LiveStreamPick(profileId, stream))

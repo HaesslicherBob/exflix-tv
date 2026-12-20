@@ -28,6 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import com.haesslicherbob.exflix.data.Download
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.MutableState
@@ -129,10 +132,32 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
                 if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }
             }
             d.playItemId?.let { DownloadButton(it) }
+            TrailerButton(d.id)
             TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
         }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
+    }
+}
+
+/** Trailer (nur wenn der Server sie anbietet): eigener Stream, sonst die YouTube-Seite in der YouTube-App. */
+@Composable
+private fun TrailerButton(itemId: String) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { on = runCatching { app.api.status().trailers != "off" }.getOrDefault(false) }
+    if (!on) return
+    TvButton("Trailer", Modifier.remembered("trailer"), R.drawable.ic_trailer) {
+        scope.launch {
+            try {
+                val t = app.api.trailer(itemId)
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(t.streamUrl ?: t.watchUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { context.startActivity(intent) }
+                catch (e: ActivityNotFoundException) { Toast.makeText(context, "Keine App zum Abspielen des Trailers gefunden", Toast.LENGTH_LONG).show() }
+            } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+        }
     }
 }
 

@@ -108,4 +108,16 @@ class ApiTest {
         answer("""{"item_id":"b","session_id":"d.s","title":"T","mode":"direct","url":"/x","start_ms":0,"versions":[],"audio_tracks":[],"subtitle_tracks":[]}""")
         assertNull(api.playback(PlaybackRequest("b", "p1", client = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000))).intro)
     }
+
+    @Test fun trailerAndStatusFlag() = runBlocking {
+        answer("""{"name":"Exflix","version":"1","ready":true,"trailers":"embed"}""")
+        assertEquals("embed", api.status().trailers)
+        answer("""{"name":"Exflix","version":"1","ready":true}""")
+        assertEquals("off", api.status().trailers)
+        server.takeRequest(); server.takeRequest()
+        answer("""{"key":"k1","name":"Trailer","language":"de-DE","embed_url":"e","watch_url":"https://www.youtube.com/watch?v=k1","stream_url":null}""")
+        val t = api.trailer("a")
+        assertEquals(listOf("k1", "https://www.youtube.com/watch?v=k1", null), listOf(t.key, t.watchUrl, t.streamUrl))
+        assertTrue(server.takeRequest().path!!.startsWith("/api/v1/items/a/trailer?"))
+    }
 }

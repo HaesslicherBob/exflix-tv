@@ -229,6 +229,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 position = data.startMs
                 audio = data.audioTracks.find { it.selected }?.index
                 val text = keepText?.let { k -> data.subtitleTracks.find { it.index == k && it.url != null } }
+                    ?: data.subtitleTracks.find { it.selected && it.url != null }   // Voreinstellung des Profils
                 subtitle = (text ?: data.subtitleTracks.find { it.selected })?.index
                 status = "Wird geladen …"
                 open(data, data.startMs, text)

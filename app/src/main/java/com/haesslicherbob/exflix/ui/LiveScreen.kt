@@ -221,7 +221,11 @@ fun LiveScreen() {
                     if (epgState.isNotEmpty()) item("state") { Label(epgState, color = Muted) }
                     itemsIndexed(programmes, { _, s -> s.start }) { i, s ->
                         val past = s.stop <= now
-                        Surface({ if (isRunning(s, now) && channel != null) { app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(channel.id)) } },
+                        Surface({
+                            if (channel == null) return@Surface
+                            if (isRunning(s, now)) { app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(channel.id)) }
+                            else if (s.catchup && s.stop <= now) app.go(Screen.LivePlayer(channel.id, s.start))
+                        },
                             Modifier.fillMaxWidth().then(if (i == current) Modifier.focusRequester(currentRequester) else Modifier).onFocusChanged { if (it.hasFocus) focusedShow = s },
                             shape = ClickableSurfaceDefaults.shape(Corner),
                             colors = ClickableSurfaceDefaults.colors(Color.Transparent, if (i == current) Color(0xFF7BD88F) else TextColor, Color.White, Color(0xFF111111)),
@@ -229,7 +233,7 @@ fun LiveScreen() {
                             Column(Modifier.fillMaxWidth().padding(.8.u, .5.u).alpha(if (past) .6f else 1f)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
                                     Label(rangeText(s, now), size = 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
-                                    Label(relativeText(s, now), size = 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
+                                    Label(relativeText(s, now) + if (s.catchup && s.stop <= now) " · Archiv" else "", size = 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
                                 }
                                 Label(s.title, Modifier.fillMaxWidth(), 1.5f)
                             }
@@ -243,6 +247,7 @@ fun LiveScreen() {
                         Heading(detail.title, size = 2f, lines = 2)
                         Label("${rangeText(detail, now)} · ${minutesText(Math.round((detail.stop - detail.start) / 60))}", color = Muted)
                         Label(detail.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.4f, lines = 12)
+                        if (detail.catchup && detail.stop <= now) Label("Im Archiv: OK spielt die Sendung von vorn (ohne Spulen).", color = Muted)
                     }
                 }
             }
@@ -292,7 +297,7 @@ private fun decodeImage(bytes: ByteArray): ImageBitmap? {
 /** Vollbild-Sender: Hoch/Runter (und Kanal +/−) wechseln den Sender, Zurück geht in die Liste. */
 @OptIn(UnstableApi::class)
 @Composable
-fun LivePlayerScreen(id: String) {
+fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     val app = LocalApp.current
     val context = LocalContext.current
     val root = remember { FocusRequester() }
@@ -315,18 +320,26 @@ fun LivePlayerScreen(id: String) {
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) status = null else if (state == Player.STATE_BUFFERING && status == null) status = "" }
-            override fun onPlayerError(e: PlaybackException) { status = "Der Sender liefert gerade kein Bild."; retry++ }
+            override fun onPlayerError(e: PlaybackException) {
+                if (catchupStart != null) { status = "Die Sendung ist im Archiv gerade nicht abrufbar."; return }   // kein Dauerversuch gegen den Anbieter
+                status = "Der Sender liefert gerade kein Bild."; retry++
+            }
         }
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
     LaunchedEffect(retry) {
         if (retry > 0) { delay(4_000); status = "Sender wird neu geöffnet …" }
-        player.setMediaItem(MediaItem.Builder().setUri(app.api.liveStream(id)).setMimeType(MimeTypes.VIDEO_MP2T).build())
+        player.setMediaItem(MediaItem.Builder().setUri(if (catchupStart != null) app.api.liveCatchup(id, catchupStart) else app.api.liveStream(id)).setMimeType(MimeTypes.VIDEO_MP2T).build())
         player.playWhenReady = true
         player.prepare()
     }
-    LaunchedEffect(id, reload) { streams = runCatching { app.api.liveStreams(id) }.getOrNull() }
+    LaunchedEffect(id, reload) { if (catchupStart == null) streams = runCatching { app.api.liveStreams(id) }.getOrNull() }
+    var archiveTitle by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, catchupStart) {
+        if (catchupStart != null) archiveTitle = runCatching { app.api.liveEpg(id) }.getOrNull()?.programmes?.find { it.start == catchupStart }
+            ?.let { "Archiv: ${it.title} · ${rangeText(it, it.stop)}" } ?: "Archiv"
+    }
     LaunchedEffect(Unit) { root.requestFocus() }
     LaunchedEffect(label) { if (label) { delay(4_000); label = false } }
     BackHandler { app.back() }
@@ -365,8 +378,8 @@ fun LivePlayerScreen(id: String) {
                 if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
                 true
             }
-            Key.DirectionUp, Key.ChannelUp, Key.PageUp -> { zap(-1); true }
-            Key.DirectionDown, Key.ChannelDown, Key.PageDown -> { zap(1); true }
+            Key.DirectionUp, Key.ChannelUp, Key.PageUp -> { if (catchupStart == null) zap(-1); true }
+            Key.DirectionDown, Key.ChannelDown, Key.PageDown -> { if (catchupStart == null) zap(1); true }
             Key.DirectionLeft, Key.DirectionRight -> { label = true; true }
             Key.MediaStop -> { app.back(); true }
             else -> false
@@ -393,7 +406,8 @@ fun LivePlayerScreen(id: String) {
         }
         if (label) Column(Modifier.align(Alignment.TopStart).padding(SafeX, 3.u)) {
             Heading("${channel?.number?.let { "$it  " }.orEmpty()}${channel?.name.orEmpty()}", size = 2.2f)
-            channel?.categories?.takeIf { it.isNotEmpty() }?.let { Label(it.joinToString(" · "), color = Muted) }
+            if (catchupStart != null) Label(archiveTitle ?: "Archiv", color = Muted)
+            else channel?.categories?.takeIf { it.isNotEmpty() }?.let { Label(it.joinToString(" · "), color = Muted) }
         }
     }
 }

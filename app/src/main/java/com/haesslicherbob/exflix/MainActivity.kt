@@ -78,7 +78,7 @@ private fun Current(app: App) {
                 Screen.Watchlist -> MenuFrame(s) { FavoritesScreen(watchlist = true) }
                 Screen.Wishes -> MenuFrame(s) { WishesScreen() }
                 Screen.Live -> MenuFrame(s) { LiveScreen() }
-                is Screen.LivePlayer -> LivePlayerScreen(s.id)
+                is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
                 is Screen.Title -> DetailScreen(s.id)
                 is Screen.Person -> PersonScreen(s.id)

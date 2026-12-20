@@ -4,6 +4,7 @@ import com.haesslicherbob.exflix.data.Api
 import com.haesslicherbob.exflix.data.LiveChannel
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
+import com.haesslicherbob.exflix.data.json
 import com.haesslicherbob.exflix.ui.filterChannels
 import com.haesslicherbob.exflix.ui.imageAgeText
 import com.haesslicherbob.exflix.ui.minutesText
@@ -122,5 +123,14 @@ class LiveTest {
         assertEquals("Standbild von vor 5 Min.", imageAgeText(300))
         assertEquals("Standbild von vor 2 Std.", imageAgeText(7200))
         server.shutdown()
+    }
+
+    @Test fun catchupUrlAndFlags() {
+        val api = Api("http://s:1/").apply { profileId = "p1" }
+        assertEquals("http://s:1/api/v1/live/3/catchup?start=1766000000&profile_id=p1", api.liveCatchup("3", 1_766_000_000.0))
+        val s = json.decodeFromString<LiveShow>("""{"title":"A","start":1,"stop":2,"catchup":true}""")
+        assertEquals(true, s.catchup)
+        assertEquals(false, json.decodeFromString<LiveShow>("""{"title":"A","start":1,"stop":2}""").catchup)
+        assertEquals(3, json.decodeFromString<LiveChannel>("""{"id":"1","name":"x","archive_days":3}""").archiveDays)
     }
 }

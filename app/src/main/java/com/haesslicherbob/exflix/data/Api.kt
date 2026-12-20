@@ -54,6 +54,9 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun favorites(): RowList = get("favorites")
     suspend fun watchlist(): RowList = get("watchlist")
     suspend fun live(): LiveList = get("live")
+    /** Gelaufene Sendung aus dem Archiv des Anbieters (MPEG-TS ab Sendungsbeginn, ohne Spulen). */
+    fun liveCatchup(id: String, start: Double): String = base.newBuilder().addPathSegments("api/v1/live/$id/catchup")
+        .addQueryParameter("start", start.toLong().toString()).addQueryParameter("profile_id", profileId).build().toString()
     suspend fun liveEpg(id: String): LiveEpg = get("live/$id/epg")
     /** Standbild aus einem Strom, der ohnehin läuft, sonst das zuletzt gesicherte; null ohne Bild. Belegt nie einen Anbieterplatz. */
     suspend fun livePreview(id: String): LiveImage? = fetchImage("live/$id/preview")

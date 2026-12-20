@@ -64,6 +64,8 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
         get("library/$kind", *query.toTypedArray())
     suspend fun flag(id: String, flag: String, on: Boolean): Flags = send("PUT", "items/$id/$flag", FlagRequest(profileId, on))
     /** Neueste hinterlegte App-Version; null, wenn der Server keine hat (404) oder das Update nicht kennt. */
+    /** Nimmt den Titel aus „Weiterschauen“, ohne ihn als gesehen zu markieren. */
+    suspend fun hideContinue(id: String): Ok = send("DELETE", "items/$id/continue?profile_id=$profileId", Empty())
     suspend fun appUpdate(appId: String): AppUpdate? =
         try { get("app/update", "app" to appId, profile = false) } catch (e: ApiError) { if (e.status == 404 || e.status == 405) null else throw e }
     fun apkRequest(update: AppUpdate): Request = Request.Builder().url(url(update.url)).build()
@@ -108,8 +110,10 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
         }
     }
 
+    /** `path` darf eine fertige Abfrage tragen (`…?profile_id=…`); sie darf nicht als Pfadstück kodiert werden. */
     private fun request(method: String, path: String, body: String) = Request.Builder()
-        .url(base.newBuilder().addPathSegments("api/v1/$path").build())
+        .url(base.newBuilder().addPathSegments("api/v1/" + path.substringBefore('?'))
+            .apply { path.substringAfter('?', "").takeIf { it.isNotEmpty() }?.let(::encodedQuery) }.build())
         .method(method, body.toRequestBody("application/json".toMediaType())).build()
 
     private suspend fun call(request: Request): String = suspendCancellableCoroutine { done ->

@@ -103,6 +103,7 @@ interface Title {
     @SerialName("play_item_id") val playItemId: String? = null, @SerialName("play_hint") val playHint: String? = null,
     @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "",
     @SerialName("watchlist_label") val watchlistLabel: String = "", val watchlist: Boolean = false,
+    @SerialName("continue_label") val continueLabel: String = "",
     val versions: List<Version> = emptyList()) : Title
 @Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
 

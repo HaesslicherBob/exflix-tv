@@ -115,6 +115,13 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
                 watchlist = f.watchlist, watchlistLabel = f.watchlistLabel.ifEmpty { d.watchlistLabel }))
         } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
     }
+    fun hideContinue() = scope.launch {
+        try {
+            app.api.hideContinue(d.id)
+            changed(d.copy(continueLabel = ""))
+            Toast.makeText(context, "Aus Weiterschauen entfernt", Toast.LENGTH_SHORT).show()
+        } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+    }
     Column(Modifier.padding(start = SafeX, end = SafeX, top = 5.u, bottom = .6.u)) {
         TitleText(d, Modifier.width(56.u), 6.5.u, 28.u, 3.4f, 4) {
             if (d.genres.isNotEmpty()) Label(d.genres.joinToString(" · "), Modifier.padding(top = .4.u), color = Muted)
@@ -138,6 +145,7 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
             if (d.watchlistLabel.isNotEmpty())
                 TvButton(d.watchlistLabel, Modifier.remembered("watchlist"), if (d.watchlist) R.drawable.ic_bookmark_full else R.drawable.ic_bookmark) { flag("watchlist", !d.watchlist) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
+            if (d.continueLabel.isNotEmpty()) TvButton(d.continueLabel, Modifier.remembered("continue"), R.drawable.ic_close) { hideContinue() }
         }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
     }

@@ -59,6 +59,14 @@ interface Title {
     val favorite: Boolean, @SerialName("favorite_label") val favoriteLabel: String,
     val played: Boolean, @SerialName("played_label") val playedLabel: String)
 
+@Serializable class Empty
+@Serializable data class Ok(val ok: Boolean = true)
+@Serializable data class Download(
+    val id: Int, @SerialName("item_id") val itemId: String? = null, val title: String, val status: String,
+    val progress: Float? = null, val text: String)
+@Serializable data class DownloadList(val ready: Boolean = true, val items: List<Download> = emptyList())
+@Serializable data class DownloadStarted(val count: Int = 0)
+
 @Serializable data class Person(val id: String, val name: String, val role: String? = null, val image: String? = null)
 @Serializable data class Season(val id: String, val title: String, val played: Boolean = false)
 @Serializable data class Detail(

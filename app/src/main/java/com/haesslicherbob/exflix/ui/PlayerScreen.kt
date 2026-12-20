@@ -275,6 +275,16 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     fun toggle() { if (player.playWhenReady) player.pause() else player.play() }
 
+    /** Intro überspringen: sofort auf das Ende des erkannten Intros. */
+    fun skipIntro() {
+        val to = info?.intro?.endMs ?: return
+        if (!started) return
+        seeking?.cancel()
+        target = null
+        position = to
+        player.seekTo(to)
+    }
+
     /** Erst springen, wenn kurz Ruhe ist: Sonst lädt jeder Tastendruck neu. */
     fun jump(direction: Int, fast: Boolean = false) {
         val i = info ?: return
@@ -345,15 +355,18 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     var focusNext by remember { mutableStateOf(play) }
     val info = state.info
     val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < NEXT_BEFORE_END && state.status == null
+    val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
+    val offerSkip = inIntro && !offerNext
+    val offer = offerNext || offerSkip
 
     fun back() { if (menu != null) { menu = null; focusNext = opener.value } else app.back() }
     BackHandler { back() }
     LaunchedEffect(touched, state.playing, visible, menu) {
         if (visible && state.playing && menu == null) { delay(HIDE_AFTER); visible = false }
     }
-    LaunchedEffect(visible, menu, state.error, offerNext) {
+    LaunchedEffect(visible, menu, state.error, offer) {
         if (state.error != null || menu != null) return@LaunchedEffect
-        if (visible) focusSoon(focusNext) else if (!offerNext) focusSoon(root)
+        if (visible) focusSoon(focusNext) else if (!offer) focusSoon(root)
         focusNext = play
     }
 
@@ -375,8 +388,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 touched++
                 if (menu != null) return false
                 val side = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-                if (side != 0 && (!visible && !offerNext || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
-                if (visible || offerNext) return false
+                if (side != 0 && (!visible && !offer || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
+                if (visible || offer) return false
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { state.toggle(); show(play) }
                     Key.DirectionUp, Key.DirectionDown -> show(play)
@@ -407,6 +420,13 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             val focus = remember { FocusRequester() }
             TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
                 app.replace(Screen.Player(info!!.next!!.id, false))
+            }
+            LaunchedEffect(Unit) { focusSoon(focus) }
+        }
+        if (offerSkip && !visible) {
+            val focus = remember { FocusRequester() }
+            TvButton("Intro überspringen", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
+                state.skipIntro()
             }
             LaunchedEffect(Unit) { focusSoon(focus) }
         }
@@ -461,6 +481,7 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
             Button(playText, if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, Modifier.focusRequester(play)) { state.toggle() }
             Button("10 Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
             Button("10 Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
+            info?.intro?.takeIf { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 }?.let { Button("Intro überspringen", R.drawable.ic_next) { state.skipIntro() } }
             info?.next?.let { next -> Button("Nächste Folge", R.drawable.ic_next) { app.replace(Screen.Player(next.id, false)) } }
             Spacer(Modifier.weight(1f))
             if (info != null && (info.audioTracks.size > 1 || info.subtitleTracks.isNotEmpty()))

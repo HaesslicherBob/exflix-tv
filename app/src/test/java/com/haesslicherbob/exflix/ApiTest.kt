@@ -99,4 +99,13 @@ class ApiTest {
         answer("""{"detail":"Downloads gibt es nur mit dem Medienlotsen"}""", 501)
         try { api.downloads(); fail() } catch (e: ApiError) { assertEquals(501, e.status) }
     }
+
+    @Test fun playbackCarriesIntro() = runBlocking {
+        answer("""{"item_id":"a","session_id":"d.s","title":"T","mode":"direct","url":"/x","start_ms":0,"versions":[],"audio_tracks":[],
+            "subtitle_tracks":[],"next":null,"intro":{"start_ms":62500,"end_ms":82500}}""")
+        val intro = api.playback(PlaybackRequest("a", "p1", client = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000))).intro!!
+        assertEquals(listOf(62_500L, 82_500L), listOf(intro.startMs, intro.endMs))
+        answer("""{"item_id":"b","session_id":"d.s","title":"T","mode":"direct","url":"/x","start_ms":0,"versions":[],"audio_tracks":[],"subtitle_tracks":[]}""")
+        assertNull(api.playback(PlaybackRequest("b", "p1", client = ClientCaps(listOf("mkv"), listOf("hevc"), listOf("ac3"), 1_000_000))).intro)
+    }
 }

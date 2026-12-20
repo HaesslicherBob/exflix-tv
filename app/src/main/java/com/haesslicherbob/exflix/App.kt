@@ -17,6 +17,7 @@ const val SERIES = "series"
 sealed interface Screen {
     data object Server : Screen
     data object Profiles : Screen
+    data class Pin(val profile: Profile) : Screen
     data object Home : Screen
     data class Browse(val kind: String) : Screen
     data class Library(val kind: String, val genre: String?) : Screen

@@ -71,6 +71,7 @@ import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.Api
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.ItemList
+import com.haesslicherbob.exflix.data.Profile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -152,7 +153,7 @@ fun ProfileScreen() {
                 items(list, { it.id }) { p ->
                     var focused by remember { mutableStateOf(false) }
                     Column(Modifier.width(13.u), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface({ app.choose(p) }, Modifier.size(13.u).onFocusChanged { focused = it.isFocused }.remembered("profile:${p.id}").semantics { contentDescription = p.name },
+                        Surface({ if (p.pin && p.id != app.profile?.id) app.go(Screen.Pin(p)) else app.choose(p) }, Modifier.size(13.u).onFocusChanged { focused = it.isFocused }.remembered("profile:${p.id}").semantics { contentDescription = p.name },
                             shape = ClickableSurfaceDefaults.shape(Corner),
                             colors = runCatching { Color(p.color.toColorInt()) }.getOrDefault(SurfaceColor).let { ClickableSurfaceDefaults.colors(it, TextColor, it, TextColor) },
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
@@ -178,6 +179,47 @@ fun ProfileScreen() {
             }
         }
         Label(note, Modifier.padding(top = 1.2.u).height(2.4.u), color = TextColor)
+    }
+}
+
+// ---- PIN ---------------------------------------------------------------------
+
+/** Wechsel in ein geschütztes Profil: Ziffernblock für die Fernbedienung, geprüft wird auf dem Server. */
+@Composable
+fun PinScreen(profile: Profile) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val submit: () -> Unit = {
+        if (pin.isNotEmpty() && !busy) {
+            busy = true
+            scope.launch {
+                try {
+                    val r = app.api.checkPin(profile.id, pin)
+                    if (r.ok) app.choose(profile) else { message = r.message ?: "Falsche PIN."; pin = "" }
+                } catch (e: ApiError) { message = e.message.orEmpty(); pin = "" }
+                busy = false
+            }
+        }
+    }
+    InitialFocus("pin:5")
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Heading("PIN für ${profile.name}", size = 2.8f)
+        Spacer(Modifier.height(1.6.u))
+        Label(if (pin.isEmpty()) "–" else "•".repeat(pin.length), size = 3.2f, color = TextColor, align = TextAlign.Center)
+        Label(message, Modifier.padding(vertical = 1.u).height(2.4.u), color = TextColor)
+        for (row in listOf("123", "456", "789")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(1.u), modifier = Modifier.padding(bottom = 1.u)) {
+                for (d in row) TvButton(d.toString(), Modifier.width(7.u).remembered("pin:$d")) { if (pin.length < 12) pin += d }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
+            TvButton("←", Modifier.width(7.u).remembered("pin:back"), iconOnly = false) { pin = pin.dropLast(1) }
+            TvButton("0", Modifier.width(7.u).remembered("pin:0")) { if (pin.length < 12) pin += "0" }
+            TvButton("OK", Modifier.width(7.u).remembered("pin:ok"), primary = true, onClick = submit)
+        }
     }
 }
 

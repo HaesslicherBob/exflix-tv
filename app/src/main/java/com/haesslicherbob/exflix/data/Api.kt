@@ -43,6 +43,7 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
 
     suspend fun status(): Status = get("status", profile = false)
     suspend fun profiles(): List<Profile> = get("profiles", profile = false)
+    suspend fun checkPin(profileId: String, pin: String): PinResult = send("POST", "profiles/$profileId/pin", PinRequest(pin))
     suspend fun home(): Home = fresh { get("home") }
     suspend fun browse(kind: String, genre: String?): Home = fresh { get("browse/$kind", "genre" to genre) }
     suspend fun item(id: String): Detail = fresh { get("items/$id") }

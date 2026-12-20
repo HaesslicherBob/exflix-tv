@@ -22,6 +22,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.haesslicherbob.exflix.ui.Background
 import com.haesslicherbob.exflix.ui.DetailScreen
 import com.haesslicherbob.exflix.ui.FavoritesScreen
+import com.haesslicherbob.exflix.ui.PinScreen
 import com.haesslicherbob.exflix.ui.LibraryScreen
 import com.haesslicherbob.exflix.ui.MenuFrame
 import com.haesslicherbob.exflix.ui.PersonScreen
@@ -66,6 +67,7 @@ private fun Current(app: App) {
             when (val s = entry.screen) {
                 Screen.Server -> ServerScreen()
                 Screen.Profiles -> ProfileScreen()
+                is Screen.Pin -> PinScreen(s.profile)
                 Screen.Home -> MenuFrame(s) { StartScreen(null) }
                 is Screen.Browse -> MenuFrame(s) { StartScreen(s.kind) }
                 is Screen.Library -> MenuFrame(s) { LibraryScreen(s.kind, s.genre) }

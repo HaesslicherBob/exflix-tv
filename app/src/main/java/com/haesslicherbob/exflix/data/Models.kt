@@ -10,7 +10,10 @@ import kotlinx.serialization.Serializable
     val key: String, val name: String, @SerialName("watch_url") val watchUrl: String, @SerialName("stream_url") val streamUrl: String? = null)
 
 @Serializable data class Profile(
-    val id: String, val name: String, val initial: String, val color: String, val avatar: String? = null)
+    val id: String, val name: String, val initial: String, val color: String, val avatar: String? = null, val pin: Boolean = false)
+
+@Serializable data class PinRequest(val pin: String)
+@Serializable data class PinResult(val ok: Boolean, @SerialName("wait_s") val waitS: Int = 0, val message: String? = null)
 
 @Serializable data class Images(
     val card: String? = null, val poster: String? = null, val backdrop: String? = null, val logo: String? = null)

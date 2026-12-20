@@ -15,7 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.tv.material3.LocalContentColor
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -66,7 +78,13 @@ import com.haesslicherbob.exflix.LocalEntry
 import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.LiveChannel
+import com.haesslicherbob.exflix.data.LiveEpg
 import com.haesslicherbob.exflix.data.LiveList
+import com.haesslicherbob.exflix.data.LiveShow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** Sender, die zu Kategorie und Suchtext passen, in der Reihenfolge der Liste. */
@@ -82,9 +100,35 @@ internal fun zapTarget(order: List<String>, current: String, step: Int): String?
     return order[Math.floorMod(i + step, order.size)]
 }
 
+// ---- Zeitangaben (rein, damit sie sich einzeln prüfen lassen) ---------------------
+
+internal fun showProgress(s: LiveShow?, now: Double): Float =
+    if (s == null || s.stop <= s.start) 0f else ((now - s.start) / (s.stop - s.start)).toFloat().coerceIn(0f, 1f)
+
+internal fun isRunning(s: LiveShow, now: Double) = s.start <= now && now < s.stop
+
+internal fun minutesText(m: Long): String = if (m < 60) "$m Min." else "${m / 60} Std.${if (m % 60 != 0L) " ${m % 60} Min." else ""}"
+
+/** „läuft“, „vor 30 Min.“ oder „in 1 Std. 5 Min.“. */
+internal fun relativeText(s: LiveShow, now: Double): String = when {
+    isRunning(s, now) -> "läuft"
+    s.stop <= now -> "vor ${minutesText(Math.max(1L, Math.round((now - s.stop) / 60)))}"
+    else -> "in ${minutesText(Math.max(1L, Math.round((s.start - now) / 60)))}"
+}
+
+/** „18:30–19:00“; an einem anderen Tag als [now] mit Wochentag davor. */
+internal fun rangeText(s: LiveShow, now: Double, zone: ZoneId = ZoneId.systemDefault()): String {
+    val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY).withZone(zone)
+    val start = Instant.ofEpochSecond(s.start.toLong()).atZone(zone)
+    val today = Instant.ofEpochSecond(now.toLong()).atZone(zone).toLocalDate()
+    val day = if (start.toLocalDate() == today) "" else DateTimeFormatter.ofPattern("EE dd.MM. ", Locale.GERMANY).format(start)
+    return "$day${clock.format(Instant.ofEpochSecond(s.start.toLong()))}–${clock.format(Instant.ofEpochSecond(s.stop.toLong()))}"
+}
+
 // ---- Liste -------------------------------------------------------------------
 
-/** Live-TV: Sender nach Kategorie und Suche; Auswählen öffnet den Sender, Hoch/Runter dort wechselt ihn. */
+/** Live-TV im Stil einer Fernseh-App: links Sender mit laufender Sendung, in der Mitte das Programm des markierten Senders, rechts die Beschreibung. */
+@kotlin.OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LiveScreen() {
     val app = LocalApp.current
@@ -92,37 +136,101 @@ fun LiveScreen() {
     var text by entry.keep("text") { mutableStateOf("") } as MutableState<String>
     var category by entry.keep("category") { mutableStateOf<String?>(null) } as MutableState<String?>
     val data = loaded("live") { app.api.live().also { app.live = it } }
+    var fresh by remember { mutableStateOf<LiveList?>(null) }
     InitialFocus("input", data.value != null)
-    Content(data) { all ->
+    Content(data) { first ->
+        val all = fresh ?: first
+        val skew = remember(first) { first.time?.let { it * 1000 - System.currentTimeMillis() } ?: 0.0 }
+        var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+        val now = (tick + skew) / 1000
+        LaunchedEffect(Unit) { while (true) { delay(20_000); tick = System.currentTimeMillis() } }
+        // Ist eine Sendung vorbei, kommt die Liste neu vom Server.
+        LaunchedEffect(tick) {
+            if (all.channels.any { it.now != null && it.now.stop <= now }) runCatching { app.api.live() }.onSuccess { fresh = it; app.live = it }
+        }
         val shown = filterChannels(all, category, text)
-        LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize(), entry.keep("grid") { LazyGridState() },
-            PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(.8.u), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
-            item("head", { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
-                    TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
+        var selected by remember { mutableStateOf<String?>(null) }
+        val channel = shown.find { it.id == selected } ?: shown.firstOrNull()
+        val cache = remember { mutableMapOf<String, Pair<Long, LiveEpg>>() }
+        var epg by remember { mutableStateOf<LiveEpg?>(null) }
+        var epgState by remember { mutableStateOf("") }
+        LaunchedEffect(channel?.id) {
+            val id = channel?.id ?: return@LaunchedEffect
+            val hit = cache[id]?.takeIf { System.currentTimeMillis() - it.first < 60_000 }
+            if (hit != null) { epg = hit.second; epgState = ""; return@LaunchedEffect }
+            epg = null; epgState = "Programm wird geladen …"
+            delay(250)   // beim Durchblättern nicht jeden Sender abfragen
+            runCatching { app.api.liveEpg(id) }
+                .onSuccess { cache[id] = System.currentTimeMillis() to it; epg = it; epgState = if (it.programmes.isEmpty()) "Für diesen Sender gibt es kein Programm." else "" }
+                .onFailure { epgState = "Programm nicht erreichbar." }
+        }
+        val programmes = epg?.programmes.orEmpty()
+        val current = programmes.indexOfFirst { isRunning(it, now) }.takeIf { it >= 0 }
+        var focusedShow by remember { mutableStateOf<LiveShow?>(null) }
+        val detail = focusedShow?.takeIf { it in programmes } ?: programmes.getOrNull(current ?: 0)
+        val epgState0 = rememberLazyListState()
+        LaunchedEffect(epg) { epgState0.scrollToItem(Math.max(0, (current ?: 0) - 1)) }
+        val currentRequester = remember { FocusRequester() }
+        Column(Modifier.fillMaxSize().padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+                TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
+            }
+            if (all.categories.isNotEmpty()) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+                items(listOf<String?>(null) + all.categories, { it ?: "" }) { c ->
+                    TvButton(c ?: "Alle", Modifier.remembered("cat:${c ?: ""}"), small = true, selected = c == category) { category = c }
                 }
             }
-            if (all.categories.isNotEmpty()) item("cats", { GridItemSpan(maxLineSpan) }) {
-                LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
-                    items(listOf<String?>(null) + all.categories, { it ?: "" }) { c ->
-                        TvButton(c ?: "Alle", Modifier.remembered("cat:${c ?: ""}"), small = true, selected = c == category) { category = c }
+            if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else "Kein Sender passt.", color = Muted)
+            Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.4.u)) {
+                LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer(), entry.keep("list") { LazyListState() }, verticalArrangement = Arrangement.spacedBy(.5.u)) {
+                    items(shown, { it.id }) { c ->
+                        Surface({ app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(c.id)) },
+                            Modifier.fillMaxWidth().height(7.4.u).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
+                            shape = ClickableSurfaceDefaults.shape(Corner),
+                            colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+                            Row(Modifier.fillMaxSize().padding(.8.u, .6.u), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+                                Box(Modifier.width(5.6.u).fillMaxHeight(), Alignment.Center) {
+                                    if (c.logo != null) AsyncImage(app.api.url(c.logo), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                    else Label(c.number?.toString().orEmpty(), size = 2f, color = Muted)
+                                }
+                                Column(Modifier.weight(1f), Arrangement.Center) {
+                                    Label(c.name, Modifier.fillMaxWidth(), 1.5f, weight = FontWeight.SemiBold)
+                                    Label(c.now?.title.orEmpty(), Modifier.fillMaxWidth(), 1.3f, color = LocalContentColor.current.copy(alpha = .75f))
+                                    if (c.now != null) Box(Modifier.padding(top = .4.u).fillMaxWidth().height(.3.u).background(Color(0x66808088))) {
+                                        Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(c.now, now)).background(Accent))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-            if (shown.isEmpty()) item("none", { GridItemSpan(maxLineSpan) }) {
-                Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else "Kein Sender passt.", color = Muted)
-            }
-            items(shown, { it.id }) { c ->
-                Surface({ app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(c.id)) }, Modifier.fillMaxWidth().height(10.u).remembered("ch:${c.id}"),
-                    shape = ClickableSurfaceDefaults.shape(Corner),
-                    colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
-                    Column(Modifier.fillMaxSize().padding(.8.u), Arrangement.Center, Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
-                            if (c.logo != null) AsyncImage(app.api.url(c.logo), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                            else Label(c.number?.toString().orEmpty(), size = 2.4f, color = Muted)
+                LazyColumn(Modifier.weight(1.2f).fillMaxHeight().focusGroup().focusProperties { enter = { if (current != null) currentRequester else FocusRequester.Default } },
+                    epgState0, verticalArrangement = Arrangement.spacedBy(.3.u)) {
+                    if (epgState.isNotEmpty()) item("state") { Label(epgState, color = Muted) }
+                    itemsIndexed(programmes, { _, s -> s.start }) { i, s ->
+                        val past = s.stop <= now
+                        Surface({ if (isRunning(s, now) && channel != null) { app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(channel.id)) } },
+                            Modifier.fillMaxWidth().then(if (i == current) Modifier.focusRequester(currentRequester) else Modifier).onFocusChanged { if (it.hasFocus) focusedShow = s },
+                            shape = ClickableSurfaceDefaults.shape(Corner),
+                            colors = ClickableSurfaceDefaults.colors(Color.Transparent, if (i == current) Color(0xFF7BD88F) else TextColor, Color.White, Color(0xFF111111)),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+                            Column(Modifier.fillMaxWidth().padding(.8.u, .5.u).alpha(if (past) .6f else 1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
+                                    Label(rangeText(s, now), size = 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
+                                    Label(relativeText(s, now), size = 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
+                                }
+                                Label(s.title, Modifier.fillMaxWidth(), 1.5f)
+                            }
                         }
-                        Label(c.name, Modifier.fillMaxWidth(), 1.3f, weight = androidx.compose.ui.text.font.FontWeight.SemiBold, align = TextAlign.Center)
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(.6.u)) {
+                    if (channel != null) Label("${channel.number?.let { "$it  " }.orEmpty()}${channel.name}", color = Muted)
+                    if (detail != null) {
+                        Heading(detail.title, size = 2f, lines = 2)
+                        Label("${rangeText(detail, now)} · ${minutesText(Math.round((detail.stop - detail.start) / 60))}", color = Muted)
+                        Label(detail.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.4f, lines = 12)
                     }
                 }
             }

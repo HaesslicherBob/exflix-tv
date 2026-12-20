@@ -57,6 +57,10 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun library(kind: String, query: List<Pair<String, String?>>): LibraryPage =
         get("library/$kind", *query.toTypedArray())
     suspend fun flag(id: String, flag: String, on: Boolean): Flags = send("PUT", "items/$id/$flag", FlagRequest(profileId, on))
+    /** Neueste hinterlegte App-Version; null, wenn der Server keine hat (404) oder das Update nicht kennt. */
+    suspend fun appUpdate(appId: String): AppUpdate? =
+        try { get("app/update", "app" to appId, profile = false) } catch (e: ApiError) { if (e.status == 404 || e.status == 405) null else throw e }
+    fun apkRequest(update: AppUpdate): Request = Request.Builder().url(url(update.url)).build()
     suspend fun trailer(id: String): Trailer = get("items/$id/trailer")
     suspend fun downloads(): DownloadList = get("downloads", profile = false)
     suspend fun download(itemId: String): DownloadStarted = send("POST", "items/$itemId/download", Empty())
@@ -74,6 +78,8 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
         stopping?.let { withTimeoutOrNull(4_000) { it.join() } }
         return load()
     }
+
+    internal val http get() = client
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>, profile: Boolean = true): T {
         val url = base.newBuilder().addPathSegments("api/v1/$path")

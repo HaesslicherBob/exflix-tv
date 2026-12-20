@@ -30,6 +30,7 @@ import com.haesslicherbob.exflix.ui.ProfileScreen
 import com.haesslicherbob.exflix.ui.SearchScreen
 import com.haesslicherbob.exflix.ui.ServerScreen
 import com.haesslicherbob.exflix.ui.StartScreen
+import com.haesslicherbob.exflix.ui.UpdateScreen
 
 val LocalApp = staticCompositionLocalOf<App> { error("App fehlt") }
 val LocalEntry = staticCompositionLocalOf<Entry> { error("Bildschirm fehlt") }
@@ -44,6 +45,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val context = this
+            androidx.compose.runtime.LaunchedEffect(Unit) { holder.app.checkUpdateOnce(context) }
             CompositionLocalProvider(LocalApp provides holder.app) {
                 Box(Modifier.fillMaxSize().background(Background)) { Current(holder.app) }
             }
@@ -70,6 +73,7 @@ private fun Current(app: App) {
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
                 is Screen.Title -> DetailScreen(s.id)
                 is Screen.Person -> PersonScreen(s.id)
+                is Screen.Update -> UpdateScreen(s.update)
                 is Screen.Player -> PlayerScreen(s.id, s.restart, s.version)
             }
             }

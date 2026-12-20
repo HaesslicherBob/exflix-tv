@@ -148,6 +148,11 @@ interface Title {
     @SerialName("session_id") val sessionId: String, val event: String,
     @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?)
 
+/** Eine Sendung; Zeiten in Unix-Sekunden. */
+@Serializable data class LiveShow(val title: String, val start: Double, val stop: Double, val description: String? = null)
 @Serializable data class LiveChannel(
-    val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList())
-@Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList())
+    val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList(),
+    val now: LiveShow? = null, val next: LiveShow? = null)
+/** [time]: Uhr des Servers in Unix-Sekunden; die Box-Uhr geht oft falsch. */
+@Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null)
+@Serializable data class LiveEpg(val time: Double? = null, val programmes: List<LiveShow> = emptyList())

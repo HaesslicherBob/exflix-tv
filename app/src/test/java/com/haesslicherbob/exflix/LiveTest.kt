@@ -88,4 +88,21 @@ class LiveTest {
         assertNull(list.channels[0].next)
         server.shutdown()
     }
+
+    @Test fun apiReadsAndSwitchesStreams() = runBlocking {
+        val server = MockWebServer().apply { start() }
+        server.enqueue(MockResponse().setBody("""{"current":"11","streams":[{"id":"10","label":"1 Stream · RTL FHD","disturbed":true},{"id":"11","label":"2 Stream"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val api = Api(server.url("/").toString()).apply { profileId = "p1" }
+        val s = api.liveStreams("3")
+        assertEquals("11", s.current)
+        assertEquals(listOf(true, false), s.streams.map { it.disturbed })
+        server.takeRequest()
+        api.liveSelect("3", "10")
+        val r = server.takeRequest()
+        assertEquals("POST", r.method)
+        assertEquals("/api/v1/live/3/streams", r.path)
+        assertEquals("""{"profile_id":"p1","stream":"10"}""", r.body.readUtf8())
+        server.shutdown()
+    }
 }

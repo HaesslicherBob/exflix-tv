@@ -155,4 +155,7 @@ interface Title {
     val now: LiveShow? = null, val next: LiveShow? = null)
 /** [time]: Uhr des Servers in Unix-Sekunden; die Box-Uhr geht oft falsch. */
 @Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null)
+@Serializable data class LiveStream(val id: String, val label: String, val disturbed: Boolean = false)
+@Serializable data class LiveStreams(val current: String? = null, val streams: List<LiveStream> = emptyList())
+@Serializable data class LiveStreamPick(@SerialName("profile_id") val profileId: String, val stream: String)
 @Serializable data class LiveEpg(val time: Double? = null, val programmes: List<LiveShow> = emptyList())

@@ -81,6 +81,9 @@ import com.haesslicherbob.exflix.data.LiveChannel
 import com.haesslicherbob.exflix.data.LiveEpg
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
+import com.haesslicherbob.exflix.data.LiveStreams
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -250,6 +253,11 @@ fun LivePlayerScreen(id: String) {
     var status by remember { mutableStateOf<String?>("Sender wird geöffnet …") }
     var label by remember { mutableStateOf(true) }
     var retry by remember { mutableStateOf(0) }
+    var streams by remember { mutableStateOf<LiveStreams?>(null) }
+    var picker by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf(0) }
+    var reload by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
     val channel = app.live?.channels?.find { it.id == id }
     val player = remember {
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -272,6 +280,7 @@ fun LivePlayerScreen(id: String) {
         player.playWhenReady = true
         player.prepare()
     }
+    LaunchedEffect(id, reload) { streams = runCatching { app.api.liveStreams(id) }.getOrNull() }
     LaunchedEffect(Unit) { root.requestFocus() }
     LaunchedEffect(label) { if (label) { delay(4_000); label = false } }
     BackHandler { app.back() }
@@ -280,13 +289,39 @@ fun LivePlayerScreen(id: String) {
         label = true
         zapTarget(app.liveOrder, id, step)?.let { app.replace(Screen.LivePlayer(it)) }
     }
+    val choices = streams?.streams.orEmpty()
+    fun choose(i: Int) {
+        val s = choices.getOrNull(i) ?: return
+        picker = false
+        if (s.id == streams?.current) return
+        status = "Stream wird gewechselt …"
+        scope.launch {
+            runCatching { app.api.liveSelect(id, s.id) }.onFailure { status = null }
+            delay(3_000); reload++
+            delay(3_000); if (status == "Stream wird gewechselt …") status = null
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent {
-        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) app.back(); return@onPreviewKeyEvent true }
+        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) { if (picker) picker = false else app.back() }; return@onPreviewKeyEvent true }
         if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (picker) {
+            when (it.key) {
+                Key.DirectionUp -> pick = Math.max(0, pick - 1)
+                Key.DirectionDown -> pick = Math.min(choices.size - 1, pick + 1)
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> choose(pick)
+                else -> {}
+            }
+            return@onPreviewKeyEvent true
+        }
         when (it.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                label = true
+                if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
+                true
+            }
             Key.DirectionUp, Key.ChannelUp, Key.PageUp -> { zap(-1); true }
             Key.DirectionDown, Key.ChannelDown, Key.PageDown -> { zap(1); true }
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> { label = true; true }
+            Key.DirectionLeft, Key.DirectionRight -> { label = true; true }
             Key.MediaStop -> { app.back(); true }
             else -> false
         }
@@ -300,6 +335,16 @@ fun LivePlayerScreen(id: String) {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         } }, Modifier.fillMaxSize(), onRelease = { it.player = null })
         status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
+        if (picker) Column(Modifier.align(Alignment.CenterEnd).padding(end = SafeX).width(40.u).background(Color(0xE61D1D21)).padding(1.2.u), Arrangement.spacedBy(.4.u)) {
+            Heading("Stream wählen", size = 1.8f)
+            choices.forEachIndexed { i, c ->
+                val on = i == pick
+                Label(if (c.disturbed) "${c.label} – zuletzt gestört" else c.label,
+                    Modifier.fillMaxWidth().background(if (on) Color.White else Color.Transparent).padding(.8.u, .6.u), 1.5f,
+                    if (on) Color(0xFF111111) else TextColor, if (c.id == streams?.current) FontWeight.Bold else FontWeight.Normal)
+            }
+            Label("Gilt für alle, die diesen Sender gerade sehen.", size = 1.2f, color = Muted)
+        }
         if (label) Column(Modifier.align(Alignment.TopStart).padding(SafeX, 3.u)) {
             Heading("${channel?.number?.let { "$it  " }.orEmpty()}${channel?.name.orEmpty()}", size = 2.2f)
             channel?.categories?.takeIf { it.isNotEmpty() }?.let { Label(it.joinToString(" · "), color = Muted) }

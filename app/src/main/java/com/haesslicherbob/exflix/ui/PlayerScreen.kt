@@ -71,6 +71,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.ui.AspectRatioFrameLayout
+import coil3.compose.AsyncImage
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.haesslicherbob.exflix.App
@@ -119,6 +120,8 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     var audio by mutableStateOf<Int?>(null)
     var subtitle by mutableStateOf<Int?>(null)
     private var target: Long? = null
+    /** Solange gespult wird, zeigt die Leiste das Vorschaubild zur Zielposition. */
+    var scrubbing by mutableStateOf(false)
     private var started = false
     private var use = caps
     private var loading: Job? = null
@@ -281,7 +284,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     private fun finish() {
         reporting?.cancel()
         seeking?.cancel()
-        target = null
+        target = null; scrubbing = false
         if (info != null) report("stop")
         started = false
         info = null
@@ -296,7 +299,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         val to = info?.intro?.endMs ?: return
         if (!started) return
         seeking?.cancel()
-        target = null
+        target = null; scrubbing = false
         position = to
         player.seekTo(to)
     }
@@ -308,8 +311,9 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         val to = ((target ?: now()) + direction * i.seekStepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
         target = to
         position = to
+        scrubbing = true
         seeking?.cancel()
-        seeking = scope.launch { delay(450); player.seekTo(to); target = null }
+        seeking = scope.launch { delay(450); player.seekTo(to); target = null; scrubbing = false }
     }
 
     /** In der Originaldatei schaltet der Player selbst um, sonst fragt er den Server neu. */
@@ -494,6 +498,14 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(SafeX, 6.u, SafeX, 2.4.u)) {
         val share = if (state.duration > 0) (state.position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
+        info?.trickplay?.takeIf { state.scrubbing }?.let { t ->
+            val n = (state.position / t.intervalMs).toInt().coerceIn(0, t.count - 1)
+            Row(Modifier.fillMaxWidth().padding(bottom = .6.u)) {
+                Spacer(Modifier.weight(share.coerceAtLeast(.001f)))
+                AsyncImage(app.api.url(t.urlTemplate.replace("{n}", n.toString())), null, Modifier.width(t.width.dp).height(t.height.dp).background(Color.Black))
+                Spacer(Modifier.weight((1f - share).coerceAtLeast(.001f)))
+            }
+        }
         Box(Modifier.fillMaxWidth().height(2.4.u).focusRequester(bar).onFocusChanged { focused = it.isFocused; onBar(it.isFocused); if (it.isFocused) name = "" }
             .focusable().semantics { contentDescription = "Position" }, Alignment.Center) {
             Progress(share, Modifier.height(if (focused) 8.dp else 5.dp))

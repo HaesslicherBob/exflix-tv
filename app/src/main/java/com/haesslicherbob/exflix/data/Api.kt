@@ -55,6 +55,9 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     suspend fun watchlist(): RowList = get("watchlist")
     suspend fun live(): LiveList = get("live")
     suspend fun liveEpg(id: String): LiveEpg = get("live/$id/epg")
+    suspend fun liveStreams(id: String): LiveStreams = get("live/$id/streams")
+    /** Schaltet den Strom des Senders um (für alle, die ihn gerade sehen). */
+    suspend fun liveSelect(id: String, stream: String): Empty = send("POST", "live/$id/streams", LiveStreamPick(profileId, stream))
     /** MPEG-TS-Strom eines Senders (läuft, bis der Player schließt). */
     fun liveStream(id: String): String = base.newBuilder().addPathSegments("api/v1/live/$id/stream").addQueryParameter("profile_id", profileId).build().toString()
     suspend fun wishes(): WishList = get("wishes")

@@ -31,3 +31,10 @@ darf. Manuell: Profil-Bildschirm → „Nach Update suchen“. Die neue APK muss
 Bereitstellen (nach `assembleRelease`, `versionCode` in `app/build.gradle.kts` erhöhen):
 
     scripts/publish-update.sh app/build/outputs/apk/release/app-release.apk com.haesslicherbob.exflix <Server-Datenordner>/apk "Was ist neu"
+
+## Sicherheit
+
+- **Geräte-Zugang:** Beim ersten Start zeigt die App einen Code. Ein Administrator gibt ihn im Medienlotsen unter „Geräte“ frei, danach holt die App ihren Schlüssel und sendet ihn an jede Anfrage an den eigenen Server (nie an andere Adressen, auch nicht für Bilder oder Video). Entfernt der Administrator das Gerät, zeigt die App wieder einen Code. Der Schlüssel liegt in den privaten Einstellungen der App (nicht verschlüsselt; wer das Gerät rootet, kann ihn lesen).
+- **Adresse:** `http` nur für Adressen im Heimnetz (10/8, 172.16/12, 192.168/16, Link-Local, Loopback, Namen ohne Punkt, `.local`, `.lan`), sonst `https`. Weiterleitungen werden nicht gefolgt, Adressen, die der Server auf einen anderen Rechner legt, werden nicht geladen. Im Heimnetz sind Schlüssel und PIN ohne HTTPS-Proxy für Mitlesende sichtbar.
+- **Update:** `scripts/publish-update.sh` unterschreibt App-Kennung, Version, Größe und SHA-256 mit dem Signaturschlüssel der App. Die App prüft die Unterschrift mit dem Zertifikat, mit dem sie installiert ist, und vergleicht das Zertifikat der geladenen APK (ab Android 9). Ohne gültige Unterschrift wird nichts installiert. Die Testvariante (Debug-Schlüssel) braucht dafür `EXFLIX_SIGNATUR` mit ihrem Schlüssel.
+- Profile mit PIN sperrt der Server; beim Wechsel zu einem anderen Profil sperrt die App das verlassene wieder.

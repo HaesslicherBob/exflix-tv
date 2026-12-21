@@ -125,7 +125,11 @@ interface Title {
     val details: List<String> = emptyList(), val available: Boolean = true, val note: String? = null)
 @Serializable data class AppUpdate(
     @SerialName("version_code") val versionCode: Int, @SerialName("version_name") val versionName: String,
-    val notes: String = "", val size: Long, val sha256: String, val url: String)
+    val notes: String = "", val size: Long, val sha256: String, val url: String, val signature: String? = null)
+@Serializable data class AuthStart(val name: String)
+@Serializable data class AuthStarted(val code: String, val poll: String, @SerialName("expires_in") val expiresIn: Int, val interval: Int = 3)
+@Serializable data class AuthPoll(val poll: String)
+@Serializable data class AuthResult(val status: String, val token: String? = null)
 @Serializable data class Intro(@SerialName("start_ms") val startMs: Long, @SerialName("end_ms") val endMs: Long)
 @Serializable data class Outro(@SerialName("lead_ms") val leadMs: Long, @SerialName("auto_ms") val autoMs: Long = 0)
 /** Vorschaubilder beim Spulen: Bild n gehört zu Position n * intervalMs. */

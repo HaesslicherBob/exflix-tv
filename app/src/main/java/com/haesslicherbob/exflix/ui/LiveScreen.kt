@@ -63,7 +63,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -312,7 +311,7 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     val channel = app.live?.channels?.find { it.id == id }
     val player = remember {
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app.api.mediaSource(15_000, 30_000)))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 10_000, 1_000, 2_000).build())
             .build()
     }

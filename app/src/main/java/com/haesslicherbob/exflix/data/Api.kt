@@ -15,6 +15,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,17 +30,50 @@ class ApiError(message: String, val status: Int) : IOException(message)
 
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-/** Dünner Zugriff auf /api/v1. Regeln und Texte bleiben auf dem Server. */
-class Api(server: String, private val client: OkHttpClient = defaultClient) {
-    private val base: HttpUrl = serverUrl(server) ?: throw ApiError("Ungültige Adresse", 0)
+/**
+ * Dünner Zugriff auf /api/v1. Regeln und Texte bleiben auf dem Server.
+ *
+ * [token] ist der Schlüssel dieses Geräts (siehe [authStart]); er geht nur an den eigenen Server, nie an eine andere Adresse.
+ * [onRejected] meldet, dass der Server das Gerät nicht (mehr) kennt, [onLocked], dass für das Profil die PIN fehlt.
+ */
+class Api(server: String, client: OkHttpClient = defaultClient, private val token: () -> String? = { null }) {
+    private val base: HttpUrl = serverUrl(server) ?: throw ApiError(addressError(server) ?: "Ungültige Adresse", 0)
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile var onRejected: (() -> Unit)? = null
+    @Volatile var onLocked: (() -> Unit)? = null
+
+    private val client: OkHttpClient = client.newBuilder().addInterceptor(Interceptor { chain ->
+        var request = chain.request()
+        val key = token()
+        if (key != null && sameServer(request.url)) request = request.newBuilder().header("Authorization", "Bearer $key").build()
+        val response = chain.proceed(request)
+        if (sameServer(request.url)) {
+            if (response.code == 401 && response.header("X-Exflix-Fehler") == "geraet") onRejected?.invoke()
+            if (response.code == 423) onLocked?.invoke()
+        }
+        response
+    }).build()
+
+    private fun sameServer(url: HttpUrl) = url.scheme == base.scheme && url.host == base.host && url.port == base.port
+
+    /** Kopfzeilen für den Videoplayer (er lädt nicht über OkHttp): nur für Anfragen an den eigenen Server. */
+    fun mediaHeaders(address: String): Map<String, String> {
+        val key = token()
+        val u = address.toHttpUrlOrNull()
+        return if (key != null && u != null && sameServer(u)) mapOf("Authorization" to "Bearer $key") else emptyMap()
+    }
 
     @Volatile private var stopping: Job? = null
     @Volatile var profileId: String = ""
 
-    /** Bild- und Videopfade kommen relativ zum Server. */
-    fun url(path: String): String = base.resolve(path)?.toString() ?: path
+    /** Bild- und Videopfade kommen relativ zum Server. Eine Adresse auf einen anderen Rechner wird nicht geladen. */
+    fun url(path: String): String = base.resolve(path)?.takeIf(::sameServer)?.toString() ?: BLOCKED
     fun image(path: String?, width: Int): String? = path?.let { url("$it&w=$width") }
+
+    /** Gerät anmelden: zeigt `code`, den ein Administrator im Medienlotsen freigibt; danach liefert [authPoll] den Schlüssel. */
+    suspend fun authStart(name: String): AuthStarted = send("POST", "auth/start", AuthStart(name))
+    suspend fun authPoll(poll: String): AuthResult = send("POST", "auth/poll", AuthPoll(poll))
+    suspend fun lockProfile(profileId: String): Ok = send("POST", "profiles/$profileId/lock", Empty())
 
     suspend fun status(): Status = get("status", profile = false)
     suspend fun profiles(): List<Profile> = get("profiles", profile = false)
@@ -162,14 +196,43 @@ class Api(server: String, private val client: OkHttpClient = defaultClient) {
     }
 
     companion object {
-        val defaultClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+        const val BLOCKED = "about:blank"
 
-        /** Nimmt auch "192.168.1.110:8090" ohne http:// an. */
+        // Keine Weiterleitungen: Der Server leitet nie um; so kann auch niemand von https auf http oder zu einem fremden Rechner umlenken.
+        val defaultClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build()
+
+        /** Nimmt auch "192.168.1.110:8090" ohne http:// an. Ohne Verschlüsselung (http) nur im Heimnetz, sonst https. */
         fun serverUrl(text: String): HttpUrl? {
             val trimmed = text.trim().trimEnd('/')
             if (trimmed.isEmpty()) return null
-            return (if ("://" in trimmed) trimmed else "http://$trimmed").plus("/").toHttpUrlOrNull()
+            val url = (if ("://" in trimmed) trimmed else "${if (isLocalHost(hostOf(trimmed))) "http" else "https"}://$trimmed")
+                .plus("/").toHttpUrlOrNull() ?: return null
+            return url.takeIf { it.scheme == "https" || (it.scheme == "http" && isLocalHost(it.host)) }
+        }
+
+        private fun hostOf(text: String): String = text.substringBefore('/').let { if (it.startsWith("[")) it.substringBefore(']') + "]" else it.substringBefore(':') }
+
+        /** Warum eine Adresse nicht geht (oder null). */
+        fun addressError(text: String): String? {
+            val t = text.trim().trimEnd('/')
+            if (t.isEmpty() || serverUrl(t) != null) return if (t.isEmpty()) "Das ist keine gültige Adresse" else null
+            return if (t.startsWith("http://", ignoreCase = true)) "Ohne Verschlüsselung (http) nur im Heimnetz. Bitte https:// verwenden."
+            else "Das ist keine gültige Adresse"
+        }
+
+        /** Heimnetz: Rechnername ohne Punkt, .local/.lan/.home.arpa, Loopback, private und Link-Local-Adressen. */
+        fun isLocalHost(host: String): Boolean {
+            val h = host.trim('[', ']').lowercase()
+            if (h.isEmpty()) return false
+            val v4 = h.split('.').takeIf { it.size == 4 }?.map { it.toIntOrNull() }
+            if (v4 != null && v4.all { it != null && it in 0..255 }) {
+                val (a, b) = v4[0]!! to v4[1]!!
+                return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+            }
+            if (':' in h) return h == "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")
+            return '.' !in h || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa") || h.endsWith(".internal")
         }
 
         private fun detail(text: String): String? =

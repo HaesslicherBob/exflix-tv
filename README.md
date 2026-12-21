@@ -1,6 +1,6 @@
 # Exflix für Android TV
 
-Native App (Kotlin, Compose for TV, Media3) zur Oberfläche aus `../jellyfin-netflix`. Alle Regeln und Texte
+Native App (Kotlin, Compose for TV, Media3) zur Oberfläche aus dem Repo `exflix-server`. Alle Regeln und Texte
 kommen vom Server, Vertrag: `API.md` und `SCREENS.md` dort. Braucht Server 0.4.2 oder neuer.
 
 ## Bauen

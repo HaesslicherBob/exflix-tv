@@ -21,6 +21,7 @@ import androidx.compose.ui.input.key.type
 import androidx.lifecycle.AndroidViewModel
 import com.haesslicherbob.exflix.ui.Background
 import com.haesslicherbob.exflix.ui.DetailScreen
+import com.haesslicherbob.exflix.ui.DeviceScreen
 import com.haesslicherbob.exflix.ui.FavoritesScreen
 import com.haesslicherbob.exflix.ui.PinScreen
 import com.haesslicherbob.exflix.ui.LiveScreen
@@ -69,6 +70,7 @@ private fun Current(app: App) {
             Box(Modifier.fillMaxSize().then(watch)) {
             when (val s = entry.screen) {
                 Screen.Server -> ServerScreen()
+                Screen.Device -> DeviceScreen()
                 Screen.Profiles -> ProfileScreen()
                 is Screen.Pin -> PinScreen(s.profile)
                 Screen.Home -> MenuFrame(s) { StartScreen(null) }

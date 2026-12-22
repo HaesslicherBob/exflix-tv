@@ -147,4 +147,69 @@ class ApiTest {
         val outro = api.playback(PlaybackRequest("a", "p1", client = caps)).outro!!
         assertEquals(listOf(45_000L, 8_000L), listOf(outro.leadMs, outro.autoMs))
     }
+
+    // ---- Zugang -----------------------------------------------------------------------------------------
+
+    @Test fun deviceKeyGoesOnlyToTheOwnServer() = runBlocking {
+        val key = Api(server.url("/").toString(), token = { "geheim-schluessel" })
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        key.lockProfile("p1")
+        assertEquals("Bearer geheim-schluessel", server.takeRequest().getHeader("Authorization"))
+        // Ohne Schlüssel (noch nicht freigegeben) wird nichts gesendet
+        server.enqueue(MockResponse().setBody("""{"name":"X","version":"1","ready":true,"last_refresh":null,"last_error":null,"index":{},"tmdb":false}"""))
+        api.status()
+        assertNull(server.takeRequest().getHeader("Authorization"))
+        // Media-Player: Kopf nur für den eigenen Server
+        assertEquals(mapOf("Authorization" to "Bearer geheim-schluessel"), key.mediaHeaders(server.url("/api/v1/stream/x").toString()))
+    }
+
+    @Test fun foreignAddressesFromTheServerAreNotLoaded() {
+        val key = Api(server.url("/").toString(), token = { "k" })
+        assertEquals(server.url("/api/v1/img/x?w=1").toString(), key.url("/api/v1/img/x?w=1"))
+        assertEquals(Api.BLOCKED, key.url("http://evil.example/api/v1/img/x"))
+        assertEquals(Api.BLOCKED, key.url("//evil.example/x"))
+        assertEquals(Api.BLOCKED, key.url("https://127.0.0.1:1/x"))
+        assertEquals(Api.BLOCKED, key.image("http://evil.example/p.jpg?a=1", 300))
+    }
+
+    @Test fun unknownDeviceAndMissingPinAreReported() = runBlocking {
+        var rejected = 0; var locked = 0
+        val a = Api(server.url("/").toString()).apply { onRejected = { rejected++ }; onLocked = { locked++ } }
+        server.enqueue(MockResponse().setResponseCode(401).setHeader("X-Exflix-Fehler", "geraet").setBody("""{"detail":"Dieses Gerät ist nicht freigegeben"}"""))
+        try { a.profiles(); fail() } catch (e: ApiError) { assertEquals(401, e.status) }
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":"andere Ursache"}"""))
+        try { a.profiles(); fail() } catch (e: ApiError) { assertEquals(401, e.status) }
+        server.enqueue(MockResponse().setResponseCode(423).setBody("""{"detail":"Für dieses Profil ist die PIN nötig"}"""))
+        try { a.profiles(); fail() } catch (e: ApiError) { assertEquals(423, e.status) }
+        assertEquals(listOf(1, 1), listOf(rejected, locked))
+    }
+
+    @Test fun noRedirectsAreFollowed() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://evil.example/x"))
+        try { api.profiles(); fail() } catch (e: ApiError) { assertEquals(302, e.status) }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun pairingRoundTrip() = runBlocking {
+        answer("""{"code":"ABCD-EFGH","poll":"geheim","expires_in":600,"interval":3}""")
+        val s = api.authStart("Wohnzimmer")
+        assertEquals(listOf("ABCD-EFGH", "geheim", 600, 3), listOf(s.code, s.poll, s.expiresIn, s.interval))
+        assertEquals("""{"name":"Wohnzimmer"}""", server.takeRequest().body.readUtf8())
+        answer("""{"status":"wartet","token":null}""")
+        assertEquals("wartet", api.authPoll("geheim").status)
+        answer("""{"status":"ok","token":"neuer-schluessel"}""")
+        assertEquals("neuer-schluessel", api.authPoll("geheim").token)
+    }
+
+    @Test fun plainHttpOnlyInTheHomeNetwork() {
+        for (ok in listOf("http://192.168.1.110:8090", "10.0.0.5:8090", "172.16.0.1", "172.31.255.1", "http://169.254.1.1", "localhost:8090", "http://tv.local", "http://exflix", "https://tv.example.org", "tv.example.org", "http://[::1]:8090", "http://[fd12::1]"))
+            assertTrue("$ok sollte gehen", Api.serverUrl(ok) != null)
+        for (bad in listOf("http://tv.example.org", "http://8.8.8.8:8090", "http://172.32.0.1", "http://192.169.1.1", "http://11.0.0.1", "ftp://x", "http://[2001:db8::1]"))
+            assertNull("$bad sollte nicht gehen", Api.serverUrl(bad))
+        assertEquals("https://tv.example.org/", Api.serverUrl("tv.example.org").toString())
+        assertEquals("http://192.168.1.110:8090/", Api.serverUrl("192.168.1.110:8090").toString())
+        assertTrue(Api.addressError("http://tv.example.org")!!.contains("Heimnetz"))
+        assertNull(Api.addressError("192.168.1.2"))
+    }
 }
+

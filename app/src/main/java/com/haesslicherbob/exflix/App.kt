@@ -10,12 +10,15 @@ import com.haesslicherbob.exflix.data.Api
 import com.haesslicherbob.exflix.data.AppUpdate
 import com.haesslicherbob.exflix.data.Profile
 import com.haesslicherbob.exflix.data.json
+import kotlinx.coroutines.launch
 
 const val MOVIES = "movies"
 const val SERIES = "series"
 
 sealed interface Screen {
     data object Server : Screen
+    /** Dieses Gerät ist beim Server noch nicht freigegeben: zeigt einen Code, den ein Administrator im Medienlotsen eingibt. */
+    data object Device : Screen
     data object Profiles : Screen
     data class Pin(val profile: Profile) : Screen
     data object Home : Screen
@@ -44,13 +47,28 @@ class Entry(val screen: Screen) {
     fun <T : Any> keep(key: String, make: () -> T): T = kept.getOrPut(key, make) as T
 }
 
+private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+private fun background(block: suspend () -> Unit) { scope.launch { block() } }
+
 /** Adresse des Servers, gewähltes Profil und der Stapel geöffneter Bildschirme. */
 class App(context: Context) {
     private val prefs = context.getSharedPreferences("exflix", Context.MODE_PRIVATE)
     val stack = mutableStateListOf<Entry>()
     val server: String get() = prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
-    var api by mutableStateOf(Api(server))
+
+    /** Schlüssel dieses Geräts; gilt nur für den eingestellten Server. */
+    private var token: String?
+        get() = prefs.getString("token", null)?.takeIf { prefs.getString("token_server", null) == server }
+        set(value) = prefs.edit { if (value == null) { remove("token"); remove("token_server") } else { putString("token", value); putString("token_server", server) } }
+    val paired: Boolean get() = token != null
+
+    var api by mutableStateOf(newApi(server))
         private set
+
+    private fun newApi(address: String) = Api(address, token = { token }).also { a ->
+        a.onRejected = { android.os.Handler(android.os.Looper.getMainLooper()).post { unpair() } }
+        a.onLocked = { android.os.Handler(android.os.Looper.getMainLooper()).post { relock() } }
+    }
     var profile by mutableStateOf<Profile?>(null)
         private set
 
@@ -61,7 +79,38 @@ class App(context: Context) {
     init {
         profile = prefs.getString("profile", null)?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }
         profile?.let { api.profileId = it.id }
-        stack += Entry(if (!prefs.contains("server")) Screen.Server else if (profile == null) Screen.Profiles else Screen.Home)
+        stack += Entry(if (!prefs.contains("server")) Screen.Server else if (!paired) Screen.Device else if (profile == null) Screen.Profiles else Screen.Home)
+        // Bilder laden mit dem Schlüssel des Geräts (Coil bekommt sonst einen eigenen Client ohne ihn).
+        coil3.SingletonImageLoader.setSafe { ctx ->
+            coil3.ImageLoader.Builder(ctx).components {
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.Call.Factory { request -> api.http.newCall(request) } }))
+            }.build()
+        }
+    }
+
+    /** Der Server kennt dieses Gerät nicht (mehr): Schlüssel vergessen, neuen Code anfordern. */
+    fun unpair() {
+        token = null
+        profile = null
+        prefs.edit { remove("profile") }
+        api = newApi(server)
+        if (stack.lastOrNull()?.screen != Screen.Device && stack.lastOrNull()?.screen != Screen.Server) { stack.clear(); stack += Entry(Screen.Device) }
+    }
+
+    /** Das Profil verlangt auf diesem Gerät die PIN (z. B. nach Ablauf): zurück zur Profilauswahl. */
+    fun relock() {
+        profile = null
+        prefs.edit { remove("profile") }
+        api.profileId = ""
+        if (stack.lastOrNull()?.screen != Screen.Profiles) { stack.clear(); stack += Entry(Screen.Profiles) }
+    }
+
+    /** Der Schlüssel wurde freigegeben und abgeholt. */
+    fun pairWith(newToken: String) {
+        token = newToken
+        api = newApi(server)
+        stack.clear()
+        stack += Entry(Screen.Profiles)
     }
 
     /** Sucht eine neuere App-Version auf dem Server. */
@@ -74,7 +123,7 @@ class App(context: Context) {
         if (checked) return
         checked = true
         val found = runCatching { findUpdate(context) }.getOrNull() ?: return
-        if (stack.size == 1 && stack[0].screen.let { it == Screen.Home || it == Screen.Profiles }) go(Screen.Update(found))
+        if (stack.size == 1 && stack[0].screen.let { it == Screen.Home || it == Screen.Profiles || it == Screen.Device }) go(Screen.Update(found))
     }
 
     fun go(screen: Screen) { stack += Entry(screen) }
@@ -97,6 +146,8 @@ class App(context: Context) {
     }
 
     fun choose(next: Profile) {
+        val left = profile
+        if (left != null && left.pin && left.id != next.id) background { runCatching { api.lockProfile(left.id) } }     // das verlassene Profil mit PIN wieder sperren
         profile = next
         api.profileId = next.id
         prefs.edit { putString("profile", json.encodeToString(next)) }
@@ -109,8 +160,8 @@ class App(context: Context) {
         val changed = address != server
         prefs.edit { putString("server", address); if (changed) remove("profile") }
         if (changed) profile = null
-        api = Api(address).apply { profileId = profile?.id.orEmpty() }
+        api = newApi(address).apply { profileId = profile?.id.orEmpty() }
         stack.clear()
-        stack += Entry(if (profile == null) Screen.Profiles else Screen.Home)
+        stack += Entry(if (!paired) Screen.Device else if (profile == null) Screen.Profiles else Screen.Home)
     }
 }

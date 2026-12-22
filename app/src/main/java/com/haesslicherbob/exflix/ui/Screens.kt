@@ -118,7 +118,7 @@ fun ServerScreen() {
         message = "Verbindung wird geprüft …"
         scope.launch {
             message = try {
-                val url = Api.serverUrl(address)?.toString() ?: throw ApiError("Das ist keine gültige Adresse", 0)
+                val url = Api.serverUrl(address)?.toString() ?: throw ApiError(Api.addressError(address) ?: "Das ist keine gültige Adresse", 0)
                 Api(url).status()
                 app.connect(url.trimEnd('/'))
                 ""
@@ -136,6 +136,47 @@ fun ServerScreen() {
         TvButton("Verbinden", Modifier.remembered("connect"), R.drawable.ic_check, primary = true, onClick = connect)
         Label(message, Modifier.padding(top = 1.6.u).height(2.4.u), color = TextColor)
         Label("App-Version ${BuildConfig.VERSION_NAME}", size = 1.1f, color = Muted)
+    }
+}
+
+// ---- Gerät freigeben ---------------------------------------------------------
+
+/** Neues Gerät: zeigt einen Code, den ein Administrator im Medienlotsen eingibt. Getippt wird am Fernseher nichts. */
+@Composable
+fun DeviceScreen() {
+    val app = LocalApp.current
+    var code by remember { mutableStateOf("…") }
+    var message by remember { mutableStateOf("Code wird angefordert …") }
+    var round by remember { mutableStateOf(0) }
+    LaunchedEffect(round, app.api) {
+        try {
+            val start = app.api.authStart(android.os.Build.MODEL?.take(40) ?: "Fernseher")
+            code = start.code
+            message = "Gib diesen Code im Medienlotsen unter „Geräte“ ein. Danach geht es hier von selbst weiter."
+            val until = android.os.SystemClock.elapsedRealtime() + start.expiresIn * 1000L
+            while (true) {
+                kotlinx.coroutines.delay(start.interval.coerceAtLeast(1) * 1000L)
+                val r = try { app.api.authPoll(start.poll) } catch (e: ApiError) { if (e.status == 0) null else throw e }
+                if (r?.status == "ok" && r.token != null) { app.pairWith(r.token); return@LaunchedEffect }
+                if ((r != null && r.status != "wartet") || android.os.SystemClock.elapsedRealtime() > until) {
+                    code = "—"; message = "Der Code ist abgelaufen."; return@LaunchedEffect
+                }
+            }
+        } catch (e: ApiError) { code = "—"; message = e.message.orEmpty() }
+    }
+    InitialFocus("device-new")
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Brand(stringResource(R.string.app_name), 4f)
+        Spacer(Modifier.height(3.u))
+        Heading("Gerät freigeben", size = 2.4f)
+        Spacer(Modifier.height(1.6.u))
+        Heading(code, size = 6f)
+        Label(message, Modifier.padding(vertical = 1.6.u), color = TextColor, align = TextAlign.Center, lines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(1.2.u)) {
+            TvButton("Neuer Code", Modifier.remembered("device-new"), small = true) { round++ }
+            TvButton("Server ändern", Modifier.remembered("device-server"), small = true) { app.go(Screen.Server) }
+        }
+        Label("App-Version ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 1.6.u), size = 1.1f, color = Muted)
     }
 }
 

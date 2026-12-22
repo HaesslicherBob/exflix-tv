@@ -6,7 +6,8 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Der Server läuft im Heimnetz ohne HTTPS. -->
+    <!-- Der Server läuft im Heimnetz ohne HTTPS. Die App selbst erlaubt http nur für Adressen im Heimnetz (Api.serverUrl) und folgt keinen Weiterleitungen;
+         für andere Adressen verlangt sie https. Der Android-Netzwerkschutz kann Adressbereiche nicht ausdrücken, deshalb bleibt Klartext hier zugelassen. -->
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

@@ -152,7 +152,9 @@ interface Title {
 @Serializable data class ProgressRequest(
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("session_id") val sessionId: String, val event: String,
-    @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?)
+    @SerialName("position_ms") val positionMs: Long?, @SerialName("duration_ms") val durationMs: Long?,
+    /** Nur bei `stop`: „Nächste Folge“ wurde gewählt (nicht die Automatik); der Medienlotse lernt daraus den Abspann. */
+    @SerialName("next_pressed") val nextPressed: Boolean = false)
 
 /** Eine Sendung; Zeiten in Unix-Sekunden. */
 @Serializable data class LiveShow(val title: String, val start: Double, val stop: Double, val description: String? = null, @SerialName("has_image") val hasImage: Boolean = false, val catchup: Boolean = false)

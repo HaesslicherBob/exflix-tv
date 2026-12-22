@@ -287,9 +287,13 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     }
     fun retry() = load(resumeAt)
 
+    private var nextPressed = false
+    /** „Nächste Folge“ per Knopf oder Taste: Der Medienlotse merkt sich die Restlaufzeit und lernt, wann der Abspann beginnt. */
+    fun pressNext() { val n = info?.next ?: return; nextPressed = true; playNext(n.id) }
+
     private fun report(event: String) {
         val i = info ?: return
-        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }),
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }, nextPressed && event == "stop"),
             { r -> if (event != "stop") scope.launch { watchTime(r) } })
     }
 
@@ -437,7 +441,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             Key.MediaStop -> app.back()
             Key.MediaFastForward, Key.MediaSkipForward -> { state.jump(1, true); show(bar) }
             Key.MediaRewind, Key.MediaSkipBackward -> { state.jump(-1, true); show(bar) }
-            Key.MediaNext -> info?.next?.let { app.replace(Screen.Player(it.id, false)) }
+            Key.MediaNext -> state.pressNext()
             else -> {
                 touched++
                 if (menu != null) return false
@@ -473,7 +477,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         if (offerNext && !visible) {
             val focus = remember { FocusRequester() }
             TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
-                app.replace(Screen.Player(info!!.next!!.id, false))
+                state.pressNext()
             }
             LaunchedEffect(Unit) { focusSoon(focus) }
         }
@@ -544,7 +548,7 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
             Button("10 Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
             Button("10 Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
             info?.intro?.takeIf { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 }?.let { Button("Intro überspringen", R.drawable.ic_next) { state.skipIntro() } }
-            info?.next?.let { next -> Button("Nächste Folge", R.drawable.ic_next) { app.replace(Screen.Player(next.id, false)) } }
+            info?.next?.let { Button("Nächste Folge", R.drawable.ic_next) { state.pressNext() } }
             Spacer(Modifier.weight(1f))
             if (info != null && (info.audioTracks.size > 1 || info.subtitleTracks.isNotEmpty()))
                 Button("Ton und Untertitel", R.drawable.ic_tracks, Modifier.focusRequester(tracks)) { open("tracks", tracks) }

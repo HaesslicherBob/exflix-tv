@@ -5,6 +5,7 @@ import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.ClientCaps
 import com.haesslicherbob.exflix.data.PlaybackRequest
 import com.haesslicherbob.exflix.data.ProgressRequest
+import com.haesslicherbob.exflix.data.json
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -83,6 +84,13 @@ class ApiTest {
         api.home()
         assertEquals(listOf("/api/v1/progress", "/api/v1/home"), order)
         assertTrue(System.nanoTime() - began > 300_000_000)
+    }
+
+    @Test fun progressTellsWhenNextWasPressed() {
+        val plain = json.encodeToString(ProgressRequest.serializer(), ProgressRequest("a", "p1", "d.s", "stop", 60_000, 100_000))
+        val next = json.encodeToString(ProgressRequest.serializer(), ProgressRequest("a", "p1", "d.s", "stop", 60_000, 100_000, true))
+        assertTrue(""""next_pressed":false""" in plain)
+        assertTrue(""""next_pressed":true""" in next)
     }
 
     @Test fun serverAddressIsForgiving() {

@@ -143,7 +143,9 @@ interface Title {
     @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null, val intro: Intro? = null, val outro: Outro? = null,
     val trickplay: Trickplay? = null,
     @SerialName("report_interval_ms") val reportIntervalMs: Long = 10_000,
-    @SerialName("seek_step_ms") val seekStepMs: Long = 10_000)
+    @SerialName("seek_step_ms") val seekStepMs: Long = 10_000,
+    /** Fehlversuche in Folge, nach denen der Player einen Fehler zeigt (vorher fragt er selbst eine neue Sitzung an). */
+    @SerialName("retry_max") val retryMax: Int = 3)
 @Serializable data class ProgressResult(
     val saved: Boolean = false, val played: Boolean = false,
     @SerialName("time_left_s") val timeLeftS: Int? = null, @SerialName("time_message") val timeMessage: String? = null)

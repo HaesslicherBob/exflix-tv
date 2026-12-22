@@ -175,11 +175,29 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                     read && info?.mode == "direct" -> { use = caps.copy(containers = listOf("none"), readsTracks = false); load(at, version, serverAudio(), burned()) }
                     // Das Gerät kann die Datei doch nicht: umgewandelt anfordern.
                     !read && use != safeCaps -> { use = safeCaps; load(at, version, serverAudio(), burned()) }
+                    // Sitzung abgelaufen oder abgebrochen (z. B. 404 beim HLS-Abruf): wie beim Start aus dem Menü neu anfragen,
+                    // gleiche Position, gleicher Ton und Untertitel. Erst nach retryMax Fehlversuchen in Folge ein Fehler.
+                    ++fails <= retryMax -> reload(at)
                     else -> fail("Die Wiedergabe ist fehlgeschlagen.", at)
                 }
             }
         })
-        scope.launch { while (isActive) { if (target == null) position = now(); delay(500) } }
+        scope.launch { while (isActive) {
+            if (target == null) position = now()
+            if (fails > 0 && started && player.isPlaying && position > okFrom + 15_000) fails = 0   // läuft wieder: Zähler zurück
+            delay(500)
+        } }
+    }
+
+    private var fails = 0
+    private var okFrom = 0L
+    private var retryMax = 3
+
+    private fun reload(at: Long) {
+        val i = info
+        val version = i?.versions?.find { it.selected }?.id
+        val burned = i?.subtitleTracks?.find { it.index == subtitle && it.url == null && it.own == null }?.index
+        load(at, version, serverAudio(), burned)
     }
 
     private var picked = false // Fassung von Hand gewählt
@@ -230,6 +248,8 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, use))
                 info = data
                 resumeAt = data.startMs
+                okFrom = data.startMs
+                retryMax = data.retryMax
                 position = data.startMs
                 audio = data.audioTracks.find { it.selected }?.index
                 val text = keepText?.let { k -> data.subtitleTracks.find { it.index == k && it.url != null } }
@@ -237,7 +257,11 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 subtitle = (text ?: data.subtitleTracks.find { it.selected })?.index
                 status = "Wird geladen …"
                 open(data, data.startMs, text)
-            } catch (e: ApiError) { fail(e.message.orEmpty(), startMs) } finally { hint.cancel() }
+            } catch (e: ApiError) {
+                // Mitten in einer Wiederherstellung: nach kurzer Pause wieder anfragen, bis die Versuche aufgebraucht sind.
+                if (fails in 1 until retryMax) { fails++; scope.launch { delay(1_000); load(startMs, version, audioIndex, subtitleIndex) } }
+                else fail(e.message.orEmpty(), startMs)
+            } finally { hint.cancel() }
         }
     }
 
@@ -255,6 +279,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     }
 
     private fun fail(text: String, at: Long?) {
+        fails = 0
         finish()
         resumeAt = at
         status = null

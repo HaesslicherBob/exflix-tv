@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
+import com.haesslicherbob.exflix.data.LiveStatus
 import com.haesslicherbob.exflix.data.LiveStreams
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,10 +98,29 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/** Sender, die zu Kategorie und Suchtext passen, in der Reihenfolge der Liste. */
+/** Kennung des Favoriten-Reiters (kein echter Kategoriename). */
+internal const val FAVORITES = "★ Favoriten"
+
+/** Sender, die zu Kategorie (oder Favoriten) und Suchtext passen, in der Reihenfolge der Liste. */
 internal fun filterChannels(all: LiveList, category: String?, text: String): List<LiveChannel> {
     val q = text.trim().lowercase()
-    return all.channels.filter { (category == null || category in it.categories) && (q.isEmpty() || q in it.name.lowercase()) }
+    return all.channels.filter {
+        (category == null || (if (category == FAVORITES) it.favorite else category in it.categories)) && (q.isEmpty() || q in it.name.lowercase())
+    }
+}
+
+/** Sender mit dieser Nummer (Zifferneingabe), sonst null. */
+internal fun channelByNumber(all: List<LiveChannel>, number: Int): LiveChannel? = all.firstOrNull { it.number == number }
+
+/** Hinweis im Player, wenn das Bild fehlt: erklärt, was der Medienlotse gerade tut; [sec] Sekunden Wartezeit. */
+internal fun waitText(base: String, status: LiveStatus?, sec: Int): String {
+    val secs = if (sec >= 3) " … $sec s" else ""
+    return when {
+        sec >= 2 && status?.state == "wechselt" -> "Sender hakt${status.reason?.let { " ($it)" }.orEmpty()} – es geht gleich weiter, die Quelle wird gewechselt$secs"
+        sec >= 2 && status?.state == "wartet" -> "Gerade liefert keine Quelle – es wird weiter versucht$secs"
+        sec >= 12 && status?.alternatives?.isNotEmpty() == true -> "$base$secs\nTipp: OK drücken und eine andere Quelle wählen (${status.alternatives.first()})"
+        else -> base + secs
+    }
 }
 
 /** Nächster (+1) oder vorheriger (−1) Sender der Reihenfolge, am Ende rund herum. Null, wenn es keinen anderen gibt. */
@@ -181,21 +201,32 @@ fun LiveScreen() {
         val epgState0 = rememberLazyListState()
         LaunchedEffect(epg) { epgState0.scrollToItem(Math.max(0, (current ?: 0) - 1)) }
         val currentRequester = remember { FocusRequester() }
+        val scope = rememberCoroutineScope()
+        val toggleFavorite = { c: LiveChannel ->
+            scope.launch {
+                runCatching { app.api.liveFavorite(c.id, !c.favorite) }.onSuccess {
+                    val updated = all.copy(channels = all.channels.map { x -> if (x.id == c.id) x.copy(favorite = !c.favorite) else x })
+                    fresh = updated; app.live = updated
+                }
+            }
+            Unit
+        }
         Column(Modifier.fillMaxSize().padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
             }
-            if (all.categories.isNotEmpty()) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
-                items(listOf<String?>(null) + all.categories, { it ?: "" }) { c ->
+            if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+                items(listOf<String?>(null, FAVORITES) + all.categories, { it ?: "" }) { c ->
                     TvButton(c ?: "Alle", Modifier.remembered("cat:${c ?: ""}"), small = true, selected = c == category) { category = c }
                 }
             }
-            if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else "Kein Sender passt.", color = Muted)
+            if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else if (category == FAVORITES) "Noch keine Favoriten: OK lange drücken auf einem Sender." else "Kein Sender passt.", color = Muted)
             Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.4.u)) {
                 LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer(), entry.keep("list") { LazyListState() }, verticalArrangement = Arrangement.spacedBy(.5.u)) {
                     items(shown, { it.id }) { c ->
                         Surface({ app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(c.id)) },
                             Modifier.fillMaxWidth().height(7.4.u).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
+                            onLongClick = { toggleFavorite(c) },
                             shape = ClickableSurfaceDefaults.shape(Corner),
                             colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
@@ -205,7 +236,7 @@ fun LiveScreen() {
                                     else Label(c.number?.toString().orEmpty(), size = 2f, color = Muted)
                                 }
                                 Column(Modifier.weight(1f), Arrangement.Center) {
-                                    Label(c.name, Modifier.fillMaxWidth(), 1.5f, weight = FontWeight.SemiBold)
+                                    Label((if (c.favorite) "★ " else "") + c.name, Modifier.fillMaxWidth(), 1.5f, weight = FontWeight.SemiBold)
                                     Label(c.now?.title.orEmpty(), Modifier.fillMaxWidth(), 1.3f, color = LocalContentColor.current.copy(alpha = .75f))
                                     if (c.now != null) Box(Modifier.padding(top = .4.u).fillMaxWidth().height(.3.u).background(Color(0x66808088))) {
                                         Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(c.now, now)).background(Accent))
@@ -242,6 +273,7 @@ fun LiveScreen() {
                 Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(.6.u)) {
                     if (channel != null) LiveShot(channel, detail)
                     if (channel != null) Label("${channel.number?.let { "$it  " }.orEmpty()}${channel.name}", color = Muted)
+                    if (channel != null) Label(if (channel.favorite) "★ Favorit · OK lange drücken zum Entfernen" else "OK lange drücken: zu Favoriten", size = 1.2f, color = Muted)
                     if (detail != null) {
                         Heading(detail.title, size = 2f, lines = 2)
                         Label("${rangeText(detail, now)} · ${minutesText(Math.round((detail.stop - detail.start) / 60))}", color = Muted)
@@ -291,6 +323,13 @@ private fun decodeImage(bytes: ByteArray): ImageBitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
 }
 
+/** Ziffer 0–9 einer Fernbedienungstaste (Ziffernblock oder Zeile), sonst null. */
+internal fun digitOf(key: Key): Int? = when (key) {
+    Key.Zero, Key.NumPad0 -> 0; Key.One, Key.NumPad1 -> 1; Key.Two, Key.NumPad2 -> 2; Key.Three, Key.NumPad3 -> 3; Key.Four, Key.NumPad4 -> 4
+    Key.Five, Key.NumPad5 -> 5; Key.Six, Key.NumPad6 -> 6; Key.Seven, Key.NumPad7 -> 7; Key.Eight, Key.NumPad8 -> 8; Key.Nine, Key.NumPad9 -> 9
+    else -> null
+}
+
 // ---- Wiedergabe --------------------------------------------------------------
 
 /** Vollbild-Sender: Hoch/Runter (und Kanal +/−) wechseln den Sender, Zurück geht in die Liste. */
@@ -307,6 +346,8 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     var picker by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(0) }
     var reload by remember { mutableStateOf(0) }
+    var waitSec by remember { mutableStateOf(0) }
+    var digits by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val channel = app.live?.channels?.find { it.id == id }
     val player = remember {
@@ -338,6 +379,25 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     LaunchedEffect(id, catchupStart) {
         if (catchupStart != null) archiveTitle = runCatching { app.api.liveEpg(id) }.getOrNull()?.programmes?.find { it.start == catchupStart }
             ?.let { "Archiv: ${it.title} · ${rangeText(it, it.stop)}" } ?: "Archiv"
+    }
+    // Fehlt das Bild, zählt die Wartezeit mit, und alle 3 Sekunden wird beim Medienlotsen nachgefragt, was gerade passiert.
+    val stalled = status != null
+    LaunchedEffect(stalled, id) {
+        waitSec = 0
+        if (!stalled) return@LaunchedEffect
+        while (true) {
+            delay(1_000); waitSec++
+            if (waitSec % 3 == 0 && catchupStart == null) runCatching { app.api.liveStreams(id) }.onSuccess { streams = it }
+        }
+    }
+    // Zifferneingabe: nach kurzer Pause (oder OK) wird zum Sender mit dieser Nummer geschaltet.
+    LaunchedEffect(digits) {
+        if (digits.isEmpty() || catchupStart != null) return@LaunchedEffect
+        delay(1_600)
+        val n = digits.toIntOrNull()
+        digits = ""
+        val target = n?.let { channelByNumber(app.live?.channels.orEmpty(), it) }
+        if (target != null && target.id != id) { label = true; app.replace(Screen.LivePlayer(target.id)) }
     }
     LaunchedEffect(Unit) { root.requestFocus() }
     LaunchedEffect(label) { if (label) { delay(4_000); label = false } }
@@ -371,8 +431,11 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             }
             return@onPreviewKeyEvent true
         }
+        val digit = digitOf(it.key)
+        if (digit != null && catchupStart == null) { digits = (digits + digit).takeLast(4); return@onPreviewKeyEvent true }
         when (it.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (digits.isNotEmpty()) { val n = digits.toInt(); digits = ""; channelByNumber(app.live?.channels.orEmpty(), n)?.takeIf { c -> c.id != id }?.let { c -> app.replace(Screen.LivePlayer(c.id)) }; return@onPreviewKeyEvent true }
                 label = true
                 if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
                 true
@@ -392,7 +455,15 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         } }, Modifier.fillMaxSize(), onRelease = { it.player = null })
-        status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
+        status?.let {
+            Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(.8.u), Alignment.CenterHorizontally) {
+                Heading(waitText(it.ifEmpty { "Lädt …" }, streams?.status, waitSec), size = 1.8f, lines = 3)
+                if (waitSec >= 3) Box(Modifier.width(30.u).height(.4.u).background(Color(0x66FFFFFF))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth((waitSec / 15f).coerceIn(0f, 1f)).background(Color.White))
+                }
+            }
+        }
+        if (digits.isNotEmpty()) Heading(digits, Modifier.align(Alignment.TopEnd).padding(SafeX, 3.u), 3.2f)
         if (picker) Column(Modifier.align(Alignment.CenterEnd).padding(end = SafeX).width(40.u).background(Color(0xE61D1D21)).padding(1.2.u), Arrangement.spacedBy(.4.u)) {
             Heading("Stream wählen", size = 1.8f)
             choices.forEachIndexed { i, c ->

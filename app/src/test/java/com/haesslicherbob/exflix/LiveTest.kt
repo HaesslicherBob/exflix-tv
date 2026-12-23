@@ -5,6 +5,12 @@ import com.haesslicherbob.exflix.data.LiveChannel
 import com.haesslicherbob.exflix.data.LiveList
 import com.haesslicherbob.exflix.data.LiveShow
 import com.haesslicherbob.exflix.data.json
+import com.haesslicherbob.exflix.data.LiveStatus
+import com.haesslicherbob.exflix.ui.FAVORITES
+import com.haesslicherbob.exflix.ui.channelByNumber
+import com.haesslicherbob.exflix.ui.digitOf
+import com.haesslicherbob.exflix.ui.waitText
+import androidx.compose.ui.input.key.Key
 import com.haesslicherbob.exflix.ui.filterChannels
 import com.haesslicherbob.exflix.ui.imageAgeText
 import com.haesslicherbob.exflix.ui.minutesText
@@ -31,6 +37,24 @@ class LiveTest {
         assertEquals(listOf("2", "3"), filterChannels(all, "Sport", "").map { it.id })
         assertEquals(listOf("3"), filterChannels(all, "Nachrichten", " EXTRA ").map { it.id })
         assertEquals(emptyList<String>(), filterChannels(all, "Sport", "tages").map { it.id })
+    }
+
+    @Test fun favoritesNumbersAndDigits() {
+        val withFav = all.copy(channels = all.channels.map { if (it.id == "2") it.copy(favorite = true) else it })
+        assertEquals(listOf("2"), filterChannels(withFav, FAVORITES, "").map { it.id })
+        assertEquals(emptyList<String>(), filterChannels(all, FAVORITES, "").map { it.id })
+        assertEquals("3", channelByNumber(all.channels, 3)?.id)
+        assertNull(channelByNumber(all.channels, 9))
+        assertEquals(7, digitOf(Key.Seven)); assertEquals(0, digitOf(Key.NumPad0)); assertNull(digitOf(Key.Enter))
+    }
+
+    @Test fun waitTextExplainsWhatHappens() {
+        assertEquals("Sender wird geöffnet …", waitText("Sender wird geöffnet …", null, 1))
+        assertEquals("Lädt … 5 s", waitText("Lädt", null, 5))
+        val sw = LiveStatus("wechselt", "8 s kein Signal")
+        assertEquals("Sender hakt (8 s kein Signal) – es geht gleich weiter, die Quelle wird gewechselt … 4 s", waitText("Lädt", sw, 4))
+        assertEquals("Gerade liefert keine Quelle – es wird weiter versucht", waitText("Lädt", LiveStatus("wartet"), 2))
+        assertEquals("Lädt … 13 s\nTipp: OK drücken und eine andere Quelle wählen (B)", waitText("Lädt", LiveStatus("laeuft", alternatives = listOf("B")), 13))
     }
 
     @Test fun zappingWrapsAndNeedsTwoChannels() {

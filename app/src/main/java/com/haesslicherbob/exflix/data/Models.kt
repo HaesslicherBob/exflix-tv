@@ -162,10 +162,13 @@ interface Title {
 class LiveImage(val bytes: ByteArray, val age: Int)
 @Serializable data class LiveChannel(
     val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList(),
-    val now: LiveShow? = null, val next: LiveShow? = null, @SerialName("archive_days") val archiveDays: Int = 0)
+    val now: LiveShow? = null, val next: LiveShow? = null, @SerialName("archive_days") val archiveDays: Int = 0, val favorite: Boolean = false)
 /** [time]: Uhr des Servers in Unix-Sekunden; die Box-Uhr geht oft falsch. */
 @Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null)
 @Serializable data class LiveStream(val id: String, val label: String, val disturbed: Boolean = false)
-@Serializable data class LiveStreams(val current: String? = null, val streams: List<LiveStream> = emptyList())
+/** Zustand des laufenden Senders: [state] start, laeuft, wechselt oder wartet; [reason] z. B. „8 s kein Signal“. */
+@Serializable data class LiveStatus(val state: String? = null, val reason: String? = null, val switches: Int = 0, val source: String? = null, val alternatives: List<String> = emptyList())
+@Serializable data class LiveStreams(val current: String? = null, val streams: List<LiveStream> = emptyList(), val status: LiveStatus? = null)
+@Serializable data class LiveFavoritePick(@SerialName("profile_id") val profileId: String, val favorite: Boolean)
 @Serializable data class LiveStreamPick(@SerialName("profile_id") val profileId: String, val stream: String)
 @Serializable data class LiveEpg(val time: Double? = null, val programmes: List<LiveShow> = emptyList())

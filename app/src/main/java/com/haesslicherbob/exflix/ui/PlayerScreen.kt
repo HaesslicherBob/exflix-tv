@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.ui.SubtitleView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -118,6 +119,10 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     var position by mutableStateOf(0L)
     var audio by mutableStateOf<Int?>(null)
     var subtitle by mutableStateOf<Int?>(null)
+    /** Untertitel- und Tempo-Einstellungen des gewählten Profils. */
+    var cfg by mutableStateOf(PlayerCfg.load(context, app.api.profileId))
+        private set
+    private var delaying: Job? = null
     private var target: Long? = null
     /** Solange gespult wird, zeigt die Leiste das Vorschaubild zur Zielposition. */
     var scrubbing by mutableStateOf(false)
@@ -126,6 +131,27 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     private var loading: Job? = null
     private var seeking: Job? = null
     private var reporting: Job? = null
+
+    val stepMs: Long get() = if (cfg.stepS > 0) cfg.stepS * 1000L else info?.seekStepMs ?: 10_000L
+
+    /** Übernimmt eine Änderung sofort, speichert sie für das Profil und passt den laufenden Player an. */
+    fun configure(new: PlayerCfg) {
+        val delayChanged = new.delayMs != cfg.delayMs
+        cfg = new
+        new.save(appContext, app.api.profileId)
+        player.setPlaybackSpeed(new.speed)
+        // Die Verschiebung steckt in der Adresse der Untertitel: erst nach kurzer Ruhe neu laden, nicht bei jedem Tastendruck.
+        if (delayChanged) { delaying?.cancel(); delaying = scope.launch { delay(900); reloadSubtitle() } }
+    }
+    private fun reloadSubtitle() {
+        val i = info ?: return
+        val t = i.subtitleTracks.find { it.index == subtitle && it.url != null && it.own == null } ?: return
+        if (!started) return
+        val at = now()
+        val keep = player.trackSelectionParameters.overrides.values.filter { it.type == C.TRACK_TYPE_AUDIO }
+        open(i, at, t)
+        if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
+    }
 
     val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
 
@@ -265,15 +291,19 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         }
     }
 
+    /** Verzögerung der Untertitel: der Server verschiebt die Zeiten im Text (nur Textuntertitel vom Server). */
+    private fun shifted(url: String) = if (cfg.delayMs == 0) url else url + (if ('?' in url) "&" else "?") + "offset_ms=${cfg.delayMs}"
+
     private fun open(data: Playback, at: Long, text: Track?) {
         val item = MediaItem.Builder().setUri(app.api.url(data.url))
         if (data.mode == "hls") item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        if (text?.url != null) item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(app.api.url(text.url)))
+        if (text?.url != null) item.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(app.api.url(shifted(text.url))))
             .setMimeType(MimeTypes.TEXT_VTT).setId(SUBTITLE_ID).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
         // Untertitel aus der Datei bleiben aus, nur der gewählte wird gezeigt.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, text == null).build()
         player.setMediaItem(item.build(), at)
+        player.setPlaybackSpeed(cfg.speed)
         player.prepare()
         player.playWhenReady = true
     }
@@ -336,7 +366,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     fun jump(direction: Int, fast: Boolean = false) {
         val i = info ?: return
         if (!started) return
-        val to = ((target ?: now()) + direction * i.seekStepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
+        val to = ((target ?: now()) + direction * stepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
         target = to
         position = to
         scrubbing = true
@@ -466,11 +496,15 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            subtitleView?.setStyle(CaptionStyleCompat(AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK, null))
         } }, Modifier.fillMaxSize().focusProperties { canFocus = false }, onRelease = { it.player = null },
             // Untertitel weichen den Bedienelementen aus. Ihre Zeile steht fest in der Datei, daher rückt die ganze Ebene hoch.
-            update = { it.subtitleView?.translationY = -it.height * (if (visible) .22f else .03f) })
+            update = {
+                val c = state.cfg
+                it.subtitleView?.setStyle(CaptionStyleCompat(c.color, AndroidColor.argb(c.bg * 255 / 100, 0, 0, 0), AndroidColor.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK, null))
+                it.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * c.size / 100f)
+                it.subtitleView?.translationY = -it.height * ((if (visible) .22f else .03f) + c.raise / 100f)
+            })
 
         if (visible && state.error == null) Controls(state, play, bar, { onBar = it }) { kind, from -> opener.value = from; menu = kind }
         state.status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
@@ -510,6 +544,7 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
     val info = state.info
     val tracks = remember { FocusRequester() }
     val version = remember { FocusRequester() }
+    val settings = remember { FocusRequester() }
     var name by remember { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { onBar(false) } }
@@ -545,13 +580,14 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
         }
         Row(Modifier.padding(top = .6.u).focusRestorer(play).focusGroup(), Arrangement.spacedBy(1.u)) {
             Button(playText, if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, Modifier.focusRequester(play)) { state.toggle() }
-            Button("10 Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
-            Button("10 Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
+            Button("${state.stepMs / 1000} Sekunden zurück", R.drawable.ic_rewind) { state.jump(-1) }
+            Button("${state.stepMs / 1000} Sekunden vor", R.drawable.ic_forward) { state.jump(1) }
             info?.intro?.takeIf { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 }?.let { Button("Intro überspringen", R.drawable.ic_next) { state.skipIntro() } }
             info?.next?.let { Button("Nächste Folge", R.drawable.ic_next) { state.pressNext() } }
             Spacer(Modifier.weight(1f))
             if (info != null && (info.audioTracks.size > 1 || info.subtitleTracks.isNotEmpty()))
                 Button("Ton und Untertitel", R.drawable.ic_tracks, Modifier.focusRequester(tracks)) { open("tracks", tracks) }
+            if (info != null) Button("Untertitel und Tempo", R.drawable.ic_filter, Modifier.focusRequester(settings)) { open("settings", settings) }
             if (info != null && info.versions.size > 1) Button("Version", R.drawable.ic_versions, Modifier.focusRequester(version)) { open("version", version) }
         }
     }
@@ -563,6 +599,7 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
     val info = state.info ?: return
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
+    if (kind == "settings") return SettingsMenu(state, focus)
     val entries: List<Triple<String, Boolean, (() -> Unit)?>> = if (kind == "version") {
         listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.note?.let { "${v.label} – $it" } ?: v.label, v.selected) { if (v.available) state.chooseVersion(v.id) else Toast.makeText(context, v.note, Toast.LENGTH_LONG).show() } }
     } else listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Ton", false, null)) +
@@ -597,4 +634,33 @@ fun trackLabel(f: Format, fallback: String): String {
 fun clock(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Bleibt beim Ändern offen, damit man das Ergebnis gleich im Bild sieht. */
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun BoxScope.SettingsMenu(state: PlayerState, focus: FocusRequester) {
+    val c = state.cfg
+    val ownText = state.info?.subtitleTracks?.any { it.index == state.subtitle && it.url == null } == true
+    val rows: List<Triple<String, String, () -> Unit>> = listOf(
+        Triple("Tempo", c.speedText()) { state.configure(c.copy(speed = PlayerCfg.next(PlayerCfg.speeds, c.speed))) },
+        Triple("Sprungweite", if (c.stepS == 0) "Vorgabe (${(state.info?.seekStepMs ?: 10_000) / 1000} s)" else "${c.stepS} s") { state.configure(c.copy(stepS = PlayerCfg.next(PlayerCfg.steps, c.stepS))) },
+        Triple("Untertitel später (+0,5 s)", "jetzt ${c.delayText()}") { state.configure(c.copy(delayMs = (c.delayMs + 500).coerceAtMost(PlayerCfg.MAX_DELAY_MS))) },
+        Triple("Untertitel früher (−0,5 s)", "jetzt ${c.delayText()}") { state.configure(c.copy(delayMs = (c.delayMs - 500).coerceAtLeast(-PlayerCfg.MAX_DELAY_MS))) },
+        Triple("Untertitelgröße", "${c.size} %") { state.configure(c.copy(size = PlayerCfg.next(PlayerCfg.sizes, c.size))) },
+        Triple("Untertitelfarbe", PlayerCfg.colors.find { it.first == c.color }?.second ?: "") { state.configure(c.copy(color = PlayerCfg.next(PlayerCfg.colors.map { it.first }, c.color))) },
+        Triple("Untertitelhintergrund", if (c.bg == 0) "Aus" else "${c.bg} %") { state.configure(c.copy(bg = PlayerCfg.next(PlayerCfg.backgrounds, c.bg))) },
+        Triple("Untertitelhöhe", if (c.raise == 0) "Unten" else "${c.raise} % höher") { state.configure(c.copy(raise = PlayerCfg.next(PlayerCfg.raises, c.raise))) },
+        Triple("Alles zurücksetzen", "") { state.configure(PlayerCfg()) },
+    )
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(52.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+        .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
+        item { Heading("Untertitel und Tempo", Modifier.padding(1.2.u, .8.u)) }
+        item { Label("Gilt für dieses Profil auf diesem Gerät." + if (ownText) " Verzögerung wirkt nur bei Untertiteln vom Server." else "", Modifier.padding(1.2.u, 0.dp, 1.2.u, .8.u), color = Muted, lines = 2) }
+        items(rows.size) { n ->
+            val (text, value, pick) = rows[n]
+            MenuItem(text, if (n == 0) Modifier.focusRequester(focus) else Modifier, value = value.ifEmpty { null }) { pick() }
+        }
+    }
+    LaunchedEffect(Unit) { focusSoon(focus) }
 }

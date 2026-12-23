@@ -5,7 +5,9 @@ import kotlinx.serialization.Serializable
 
 // Vertrag: API.md im Backend. Texte kommen fertig vom Server und werden unverändert angezeigt.
 
-@Serializable data class Status(val name: String = "Exflix", val version: String, val ready: Boolean, val trailers: String = "off")
+/** Wartungshinweis des Administrators; [inS] Sekunden bis zur Wartung (0 = läuft schon). */
+@Serializable data class Notice(val text: String, @SerialName("in_s") val inS: Long = 0)
+@Serializable data class Status(val name: String = "Exflix", val version: String, val ready: Boolean, val trailers: String = "off", val notice: Notice? = null)
 @Serializable data class Trailer(
     val key: String, val name: String, @SerialName("watch_url") val watchUrl: String, @SerialName("stream_url") val streamUrl: String? = null)
 
@@ -148,7 +150,8 @@ interface Title {
     @SerialName("retry_max") val retryMax: Int = 3)
 @Serializable data class ProgressResult(
     val saved: Boolean = false, val played: Boolean = false,
-    @SerialName("time_left_s") val timeLeftS: Int? = null, @SerialName("time_message") val timeMessage: String? = null)
+    @SerialName("time_left_s") val timeLeftS: Int? = null, @SerialName("time_message") val timeMessage: String? = null,
+    val notice: Notice? = null)
 @Serializable data class ProgressRequest(
     @SerialName("item_id") val itemId: String, @SerialName("profile_id") val profileId: String,
     @SerialName("session_id") val sessionId: String, val event: String,

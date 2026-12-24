@@ -117,14 +117,28 @@ class App(context: Context) {
     /** Sucht eine neuere App-Version auf dem Server. */
     suspend fun findUpdate(context: Context): AppUpdate? = Updater.newer(api.appUpdate(context.packageName), BuildConfig.VERSION_CODE)
 
-    private var checked = false
+    private var announced = 0
 
-    /** Einmal je Start: gibt es etwas Neues, erscheint der Hinweis, solange noch niemand etwas geöffnet hat. */
-    suspend fun checkUpdateOnce(context: Context) {
-        if (checked) return
-        checked = true
-        val found = runCatching { findUpdate(context) }.getOrNull() ?: return
-        if (stack.size == 1 && stack[0].screen.let { it == Screen.Home || it == Screen.Profiles || it == Screen.Device }) go(Screen.Update(found))
+    /**
+     * Fragt beim Start und danach alle [Updater.CHECK_INTERVAL_MS] nach einer neueren Version.
+     * Steht die App noch ganz vorn (Start, Profilwahl, Gerät), öffnet sich der Update-Bildschirm; sonst erscheint einmal je Version ein Hinweis
+     * (nie während der Wiedergabe, dann beim nächsten Durchlauf).
+     */
+    suspend fun watchUpdates(context: Context) {
+        while (true) {
+            val found = runCatching { findUpdate(context) }.getOrNull()
+            if (found != null) announce(context, found)
+            kotlinx.coroutines.delay(Updater.CHECK_INTERVAL_MS)
+        }
+    }
+
+    private fun announce(context: Context, found: AppUpdate) {
+        if (found.versionCode <= announced) return
+        val top = stack.lastOrNull()?.screen
+        if (Updater.canInterrupt(stack.map { it.screen })) { announced = found.versionCode; go(Screen.Update(found)); return }
+        if (top is Screen.Player || top is Screen.LivePlayer || top is Screen.Update) return
+        announced = found.versionCode
+        android.widget.Toast.makeText(context, "Neue Version ${found.versionName} verfügbar: Einstellungen, Nach Update suchen", android.widget.Toast.LENGTH_LONG).show()
     }
 
     fun go(screen: Screen) { stack += Entry(screen) }

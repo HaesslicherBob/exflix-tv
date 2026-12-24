@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val context = this
-            androidx.compose.runtime.LaunchedEffect(Unit) { holder.app.checkUpdateOnce(context) }
+            androidx.compose.runtime.LaunchedEffect(Unit) { holder.app.watchUpdates(context) }
             CompositionLocalProvider(LocalApp provides holder.app) {
                 Box(Modifier.fillMaxSize().background(Background)) { Current(holder.app) }
             }

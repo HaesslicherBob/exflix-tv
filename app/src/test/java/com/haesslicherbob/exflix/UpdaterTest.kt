@@ -33,6 +33,14 @@ class UpdaterTest {
         assertSame(o, Updater.newer(o, 12))
     }
 
+    @Test fun updateScreenOpensOnlyBeforeAnythingElseWasOpened() {
+        assertTrue(Updater.canInterrupt(listOf(Screen.Home)))
+        assertTrue(Updater.canInterrupt(listOf(Screen.Profiles)))
+        assertFalse(Updater.canInterrupt(listOf(Screen.Home, Screen.Search)))
+        assertFalse(Updater.canInterrupt(listOf(Screen.Search)))
+        assertEquals(6L * 3600 * 1000, Updater.CHECK_INTERVAL_MS)
+    }
+
     @Test fun hexIsLowercaseAndPadded() = assertEquals("00ff0a", Updater.hex(byteArrayOf(0, -1, 10)))
 
     @Test fun offerIsReadAndAskedForTheAppId() = runBlocking {

@@ -29,6 +29,12 @@ object Updater {
     /** Das Angebot, falls es neuer ist als die installierte Version. */
     fun newer(offer: AppUpdate?, installed: Int): AppUpdate? = offer?.takeIf { it.versionCode > installed }
 
+    /** Abstand der Nachfragen im laufenden Betrieb: 6 Stunden. */
+    const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+
+    /** Nur wenn noch nichts geöffnet wurde (nur Start, Profilwahl oder Gerät im Stapel), darf der Update-Bildschirm von selbst aufgehen. */
+    fun canInterrupt(stack: List<Screen>): Boolean = stack.size == 1 && stack[0].let { it == Screen.Home || it == Screen.Profiles || it == Screen.Device }
+
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
     /**

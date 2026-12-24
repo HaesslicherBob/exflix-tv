@@ -92,6 +92,7 @@ fun DetailScreen(id: String) {
                         }
                     }
                     if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
+                    item("missing") { MissingRows(d.id, d.seasons.firstOrNull { it.id == season }?.number) }
                 }
                 if (d.cast.isNotEmpty()) item("cast") {
                     CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) { app.go(Screen.Person(it.id)) } } }

@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.background
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -122,6 +124,15 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
             Toast.makeText(context, "Aus Weiterschauen entfernt", Toast.LENGTH_SHORT).show()
         } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
     }
+    fun hideRecommendation() = scope.launch {
+        try {
+            app.api.hideRecommendation(d.id)
+            changed(d.copy(recommendationLabel = ""))
+            Toast.makeText(context, "Empfehlung ausgeblendet", Toast.LENGTH_SHORT).show()
+        } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+    }
+    var recommend by remember { mutableStateOf(false) }
+    if (recommend) RecommendDialog(d.id, d.title) { recommend = false }
     Column(Modifier.padding(start = SafeX, end = SafeX, top = 5.u, bottom = .6.u)) {
         TitleText(d, Modifier.width(56.u), 6.5.u, 28.u, 3.4f, 4) {
             if (d.genres.isNotEmpty()) Label(d.genres.joinToString(" · "), Modifier.padding(top = .4.u), color = Muted)
@@ -146,6 +157,8 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
                 TvButton(d.watchlistLabel, Modifier.remembered("watchlist"), if (d.watchlist) R.drawable.ic_bookmark_full else R.drawable.ic_bookmark) { flag("watchlist", !d.watchlist) }
             TvButton(d.playedLabel, Modifier.remembered("played"), if (d.played) R.drawable.ic_check_full else R.drawable.ic_check) { flag("played", !d.played) }
             if (d.continueLabel.isNotEmpty()) TvButton(d.continueLabel, Modifier.remembered("continue"), R.drawable.ic_close) { hideContinue() }
+            if (d.recommendationLabel.isNotEmpty()) TvButton(d.recommendationLabel, Modifier.remembered("hide-recommendation"), R.drawable.ic_close) { hideRecommendation() }
+            if (d.type != "episode") TvButton("Empfehlen", Modifier.remembered("recommend"), R.drawable.ic_send) { recommend = true }
         }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
     }
@@ -251,5 +264,35 @@ private fun PersonView(p: Person, onClick: () -> Unit) {
         }
         Label(p.name, Modifier.padding(top = .7.u), 1.2f, TextColor, FontWeight.Normal, 1, TextAlign.Center)
         Label(p.role.orEmpty(), size = 1.1f, color = Muted, align = TextAlign.Center)
+    }
+}
+
+/** Empfehlen: ein anderes Profil wählen; der Titel steht dort dann auf der Startseite. */
+@Composable
+private fun RecommendDialog(itemId: String, name: String, close: () -> Unit) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var others by remember { mutableStateOf<List<com.haesslicherbob.exflix.data.Profile>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) {
+        try { others = app.api.profiles().filter { it.id != app.profile?.id } } catch (e: ApiError) { error = e.message }
+    }
+    LaunchedEffect(others, error) { if (others != null || error != null) focusSoon(focus) }
+    androidx.compose.ui.window.Dialog(close) {
+        Column(Modifier.width(44.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+            Heading("„$name“ empfehlen an …", size = 2f, lines = 2)
+            val list = others
+            if (error != null) Label(error!!, color = TextColor, lines = 3)
+            else if (list == null) Label("Wird geladen …", color = Muted)
+            else if (list.isEmpty()) Label("Es gibt kein anderes Profil.", color = TextColor)
+            else for ((n, p) in list.withIndex()) MenuItem(p.name, if (n == 0) Modifier.focusRequester(focus) else Modifier) {
+                scope.launch {
+                    try { Toast.makeText(context, app.api.recommend(itemId, p.id).message, Toast.LENGTH_LONG).show(); close() }
+                    catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
     }
 }

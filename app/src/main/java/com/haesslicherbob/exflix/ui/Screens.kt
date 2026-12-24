@@ -291,6 +291,24 @@ fun FavoritesScreen(watchlist: Boolean = false) {
     }
 }
 
+/** „Zuletzt gesehen“: Filme und Serien, jüngste zuerst; die Marke auf dem Bild sagt, wann. */
+@Composable
+fun HistoryScreen() {
+    val app = LocalApp.current
+    val state = loaded("history") { app.api.history() }
+    Content(state) { list ->
+        InitialFocus(list.items.firstOrNull()?.id ?: "none", list.items.isNotEmpty())
+        LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxSize(), LocalEntry.current.keep("grid") { LazyGridState() },
+            PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(1.u)) {
+            item("head", { GridItemSpan(maxLineSpan) }) { Heading("Zuletzt gesehen", size = 2.8f) }
+            list.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Label(it, color = TextColor, lines = 2) } }
+            items(list.items, { it.id }) { c ->
+                CardView(c, Modifier.remembered("history:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+            }
+        }
+    }
+}
+
 // ---- Wünsche -----------------------------------------------------------------
 
 /** Wunschliste: Titel suchen und wünschen; entschieden wird im Medienlotsen. */

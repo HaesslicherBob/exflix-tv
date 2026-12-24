@@ -25,6 +25,7 @@ sealed interface Screen {
     data class Browse(val kind: String) : Screen
     data class Library(val kind: String, val genre: String?) : Screen
     data object Favorites : Screen
+    data object History : Screen
     data object Watchlist : Screen
     data object Wishes : Screen
     data object Live : Screen

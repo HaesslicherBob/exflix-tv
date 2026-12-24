@@ -87,6 +87,13 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     suspend fun search(text: String): ItemList = get("search", "q" to text)
     suspend fun favorites(): RowList = get("favorites")
     suspend fun watchlist(): RowList = get("watchlist")
+    /** Zuletzt gesehen: Filme und Serien (mit zuletzt angespielter Folge), jüngste zuerst; `badge` sagt wann. */
+    suspend fun history(): ItemList = get("history")
+    /** Empfiehlt einen Film oder eine Serie einem anderen Profil. */
+    suspend fun recommend(id: String, to: String, note: String = ""): RecommendResult = send("POST", "items/$id/recommend", RecommendRequest(profileId, to, note))
+    suspend fun hideRecommendation(id: String): Ok = send("DELETE", "items/$id/recommendation?profile_id=$profileId", Empty())
+    /** Überrasch mich: ein zufälliger Titel nach den Filtern (404 mit Hinweis, wenn nichts passt). */
+    suspend fun surprise(kind: String, query: List<Pair<String, String?>>): Card = get("library/$kind/surprise", *query.toTypedArray())
     suspend fun live(): LiveList = get("live")
     /** Gelaufene Sendung aus dem Archiv des Anbieters (MPEG-TS ab Sendungsbeginn, ohne Spulen). */
     fun liveCatchup(id: String, start: Double): String = base.newBuilder().addPathSegments("api/v1/live/$id/catchup")

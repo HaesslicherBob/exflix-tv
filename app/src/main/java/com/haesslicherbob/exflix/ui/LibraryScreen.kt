@@ -52,6 +52,12 @@ import com.haesslicherbob.exflix.data.Card
 import com.haesslicherbob.exflix.data.Filter
 import com.haesslicherbob.exflix.data.LibraryOptions
 import com.haesslicherbob.exflix.data.Option
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -75,6 +81,9 @@ class LibraryState(private val api: Api, private val kind: String, genre: String
     var loaded = -1
         private set
 
+    /** Die gewählten Filter als Abfrage (`f=filter:wert`). */
+    fun filterQuery(): List<Pair<String, String?>> = filters.flatMap { (id, values) -> values.map { "f" to "$id:${it.id}" } }
+
     val library: String? get() = filters["library"]?.firstOrNull()?.id
     val count: Int get() = filters.values.sumOf { it.size }
 
@@ -85,7 +94,7 @@ class LibraryState(private val api: Api, private val kind: String, genre: String
         val mine = query
         try {
             val page = api.library(kind, listOf("sort" to sort.id, "order" to order, "letter" to letter, "start" to "$start", "limit" to "$PAGE") +
-                filters.flatMap { (id, values) -> values.map { "f" to "$id:${it.id}" } })
+                filterQuery())
             if (mine != query) return
             if (restart) cards.clear()
             val known = cards.mapTo(HashSet()) { it.id }
@@ -140,6 +149,7 @@ fun LibraryScreen(kind: String, genre: String?) {
         val grid = entry.keep("grid") { LazyGridState() }
         val scope = rememberCoroutineScope()
         var drawer by remember { mutableStateOf<String?>(null) } // "sort", "filter"
+        var surprise by remember { mutableStateOf(false) }
         InitialFocus("sort")
         LaunchedEffect(state.query) { if (state.loaded != state.query) state.load(true) }
         LaunchedEffect(grid) {
@@ -155,6 +165,7 @@ fun LibraryScreen(kind: String, genre: String?) {
                     Label(state.totalText, Modifier.weight(1f).padding(start = .6.u), 1.4f, Muted)
                     TvButton("${state.sort.label} ${if (state.order == "asc") "↑" else "↓"}", Modifier.remembered("sort"), R.drawable.ic_sort) { drawer = "sort" }
                     TvButton(if (state.count > 0) "Filter (${state.count})" else "Filter", Modifier.remembered("filter"), R.drawable.ic_filter) { drawer = "filter" }
+                    TvButton("Überrasch mich", Modifier.remembered("surprise"), R.drawable.ic_dice) { surprise = true }
                     if (state.count > 0 || state.letter != null) TvButton("Zurücksetzen", Modifier.remembered("reset"), R.drawable.ic_close) {
                         entry.focusKey = "filter"; entry.restoreFocus = true
                         scope.launch { state.reset() }
@@ -174,12 +185,51 @@ fun LibraryScreen(kind: String, genre: String?) {
                 CardView(c, Modifier.remembered("card:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
             }
         }
+        if (surprise) SurpriseDialog(kind, state) { surprise = false; entry.focusKey = "surprise"; entry.restoreFocus = true }
         drawer?.let { which ->
             Drawer(state, kind, which) {
                 entry.focusKey = which
                 drawer = null
                 entry.restoreFocus = true
             }
+        }
+    }
+}
+
+/** Überrasch mich: ein zufälliger Titel mit den gewählten Filtern (zuerst Ungesehenes); „Nochmal“ zieht neu. */
+@Composable
+private fun SurpriseDialog(kind: String, state: LibraryState, close: () -> Unit) {
+    val app = LocalApp.current
+    var card by remember { mutableStateOf<Card?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var round by remember { mutableIntStateOf(0) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(round) {
+        try { card = app.api.surprise(kind, state.filterQuery()); error = null } catch (e: ApiError) { error = e.message }
+    }
+    LaunchedEffect(card, error) { if (card != null || error != null) focusSoon(focus) }
+    Dialog(close) {
+        Column(Modifier.width(60.u).background(Color(0xFF18181B), RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(1.u)) {
+            Heading("Überrasch mich", size = 2.2f)
+            val c = card
+            if (c != null) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.6.u)) {
+                    Picture(c.images.poster ?: c.images.card, 300, c.title, Modifier.width(13.u).height(19.5.u).clip(Corner))
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(.5.u)) {
+                        Heading(c.title, size = 2f, lines = 2)
+                        Label((listOfNotNull(c.subtitle) + c.meta).joinToString(" · "), color = Muted)
+                        c.overview?.let { Label(it, Modifier.padding(top = .4.u), 1.3f, lines = 6) }
+                    }
+                }
+                Row(Modifier.padding(top = .6.u).focusGroup(), Arrangement.spacedBy(1.u)) {
+                    TvButton(c.playLabel, Modifier.focusRequester(focus), R.drawable.ic_play, primary = true) { close(); app.go(Screen.Player(c.id, false, null)) }
+                    TvButton("Mehr Infos", icon = R.drawable.ic_info) { close(); app.go(Screen.Title(c.id)) }
+                    TvButton("Nochmal", icon = R.drawable.ic_dice) { round++ }
+                }
+            } else if (error != null) {
+                Label(error!!, color = TextColor, lines = 3)
+                TvButton("Schließen", Modifier.focusRequester(focus), R.drawable.ic_close) { close() }
+            } else Label("Wird gesucht …", color = Muted)
         }
     }
 }

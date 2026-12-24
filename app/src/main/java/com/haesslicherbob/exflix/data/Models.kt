@@ -59,6 +59,10 @@ interface Title {
     @SerialName("profile_id") val profileId: String, val kind: String, @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null,
     @SerialName("image_path") val imagePath: String? = null)
 
+@Serializable data class RecommendRequest(
+    @SerialName("profile_id") val profileId: String, @SerialName("to_profile_id") val toProfileId: String, val note: String = "")
+@Serializable data class RecommendResult(val ok: Boolean = true, val message: String = "")
+
 @Serializable data class RowList(val rows: List<Row>, val message: String? = null)
 @Serializable data class ItemList(val items: List<Card>, val message: String? = null)
 
@@ -106,7 +110,8 @@ interface Title {
     @SerialName("favorite_label") val favoriteLabel: String = "", @SerialName("played_label") val playedLabel: String = "",
     @SerialName("watchlist_label") val watchlistLabel: String = "", val watchlist: Boolean = false,
     @SerialName("continue_label") val continueLabel: String = "",
-    val versions: List<Version> = emptyList()) : Title
+    @SerialName("recommendation_label") val recommendationLabel: String = "",
+    val versions: List<Version> = emptyList(), val type: String = "") : Title
 @Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
 
 @Serializable data class ClientCaps(

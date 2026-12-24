@@ -53,6 +53,38 @@ class ApiTest {
         assertEquals(listOf("genre:Action & Co", "year:1980s"), server.takeRequest().requestUrl!!.queryParameterValues("f"))
     }
 
+    @Test fun historyRecommendationAndSurprise() = runBlocking {
+        answer("""{"items":[{"id":"a","type":"movie","title":"Matrix","badge":"Gestern","images":{}}],"message":null}""")
+        val h = api.history()
+        assertEquals(listOf("Matrix", "Gestern"), listOf(h.items.single().title, h.items.single().badge))
+        assertEquals("/api/v1/history?profile_id=p1", server.takeRequest().path)
+
+        answer("""{"ok":true,"message":"„Matrix“ ist an Luke empfohlen."}""")
+        assertEquals("„Matrix“ ist an Luke empfohlen.", api.recommend("a", "p2", "Schau mal").message)
+        val r = server.takeRequest()
+        assertEquals(listOf("POST", "/api/v1/items/a/recommend"), listOf(r.method, r.path))
+        val body = r.body.readUtf8()
+        for (part in listOf("\"profile_id\":\"p1\"", "\"to_profile_id\":\"p2\"", "\"note\":\"Schau mal\"")) assertTrue(body, part in body)
+
+        answer("""{"ok":true}""")
+        api.hideRecommendation("a")
+        val d = server.takeRequest()
+        assertEquals(listOf("DELETE", "/api/v1/items/a/recommendation?profile_id=p1"), listOf(d.method, d.path))
+
+        answer("""{"id":"b","type":"series","title":"Serie","images":{}}""")
+        assertEquals("Serie", api.surprise("series", listOf("f" to "genre:Horror")).title)
+        assertEquals(listOf("genre:Horror"), server.takeRequest().requestUrl!!.queryParameterValues("f"))
+
+        answer("""{"detail":"Mit diesen Filtern gibt es nichts zum Überraschen"}""", 404)
+        try { api.surprise("movies", emptyList()); fail() } catch (e: ApiError) { assertEquals(404, e.status) }
+    }
+
+    @Test fun detailKnowsRecommendationLabel() = runBlocking {
+        answer("""{"id":"a","type":"movie","title":"Matrix","images":{},"recommendation_label":"Empfehlung ausblenden"}""")
+        val d = api.item("a")
+        assertEquals(listOf("movie", "Empfehlung ausblenden"), listOf(d.type, d.recommendationLabel))
+    }
+
     @Test fun serverTextBecomesTheError() = runBlocking {
         answer("""{"detail":"Die Startseite wird gerade vorbereitet"}""", 503)
         try { api.home(); fail() } catch (e: ApiError) {

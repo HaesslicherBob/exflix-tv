@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +82,7 @@ import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.R
 import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.Notice
 import com.haesslicherbob.exflix.data.Playback
 import com.haesslicherbob.exflix.data.PlaybackRequest
 import com.haesslicherbob.exflix.data.ProgressResult
@@ -116,6 +119,19 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     var status by mutableStateOf<String?>("Wird geladen …")
     var error by mutableStateOf<String?>(null)
     var playing by mutableStateOf(false)
+    /** Fortschrittsbalken zur Statuszeile (Versuche beim Neuaufbau, Warten auf den Server), 0 bis 1. */
+    var statusShare by mutableStateOf<Float?>(null)
+    /** Wartungshinweis des Medienlotsen; [noticeAt]: Uhr beim Eintreffen, damit der Zähler weiterläuft. */
+    var notice by mutableStateOf<Notice?>(null)
+    var noticeAt = 0L
+    /** Halbsekunden, die das Bild schon stockt, und der Vorlauf dabei. */
+    var stallTicks by mutableStateOf(0)
+    var bufferAheadMs by mutableStateOf(0L)
+    private var versions: List<com.haesslicherbob.exflix.data.Version> = emptyList()
+    private val tried = mutableSetOf<String>()
+    private var patience = 0
+    /** Andere Quelle, die nach längerem Stocken angeboten wird. */
+    val stallAlt: com.haesslicherbob.exflix.data.Version? get() = if (stallTicks >= STALL_ALT_S * 2) alternative(versions, tried) else null
     var position by mutableStateOf(0L)
     var audio by mutableStateOf<Int?>(null)
     var subtitle by mutableStateOf<Int?>(null)
@@ -204,6 +220,8 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                     // Sitzung abgelaufen oder abgebrochen (z. B. 404 beim HLS-Abruf): wie beim Start aus dem Menü neu anfragen,
                     // gleiche Position, gleicher Ton und Untertitel. Erst nach retryMax Fehlversuchen in Folge ein Fehler.
                     ++fails <= retryMax -> reload(at)
+                    // Erst eine andere Quelle derselben Folge, dann der Fehler.
+                    switchSource(at, serverAudio(), burned()) -> Unit
                     else -> fail("Die Wiedergabe ist fehlgeschlagen.", at)
                 }
             }
@@ -211,6 +229,9 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         scope.launch { while (isActive) {
             if (target == null) position = now()
             if (fails > 0 && started && player.isPlaying && position > okFrom + 15_000) fails = 0   // läuft wieder: Zähler zurück
+            val waiting = started && info != null && error == null && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+            stallTicks = if (waiting) stallTicks + 1 else 0
+            if (waiting) bufferAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0)
             delay(500)
         } }
     }
@@ -268,11 +289,17 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         error = null
         status = "Wird geladen …"
         resumeAt = startMs
+        statusShare = null
+        if (patience > 0) { status = "Der Medienlotse startet gerade neu. Gleich geht's weiter …"; statusShare = patience / PATIENCE_MAX.toFloat() }
+        else if (fails > 0) { status = "Verbindung wird neu aufgebaut … (Versuch $fails von $retryMax)"; statusShare = fails / retryMax.toFloat() }
         loading = scope.launch {
-            val hint = launch { delay(4_000); status = "Die Verbindung zur Quelle wird aufgebaut …" }
+            val hint = launch { delay(4_000); if (patience == 0 && fails == 0) status = "Die Verbindung zur Quelle wird aufgebaut …" }
             try {
                 val data = app.api.playback(PlaybackRequest(id, app.api.profileId, startMs, version, audioIndex, subtitleIndex, use))
                 info = data
+                patience = 0
+                versions = data.versions
+                data.versions.find { it.selected }?.let { tried.add(it.id) }
                 resumeAt = data.startMs
                 okFrom = data.startMs
                 retryMax = data.retryMax
@@ -282,11 +309,16 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                     ?: data.subtitleTracks.find { it.selected && it.url != null }   // Voreinstellung des Profils
                 subtitle = (text ?: data.subtitleTracks.find { it.selected })?.index
                 status = "Wird geladen …"
+                statusShare = null
                 open(data, data.startMs, text)
             } catch (e: ApiError) {
-                // Mitten in einer Wiederherstellung: nach kurzer Pause wieder anfragen, bis die Versuche aufgebraucht sind.
-                if (fails in 1 until retryMax) { fails++; scope.launch { delay(1_000); load(startMs, version, audioIndex, subtitleIndex) } }
-                else fail(e.message.orEmpty(), startMs)
+                when {
+                    // Der Server ist weg (Neustart, Wartung): bis zu 90 Sekunden geduldig weiter anfragen, mit Fortschrittsanzeige.
+                    serverDown(e) && patience < PATIENCE_MAX -> { patience++; scope.launch { delay(2_000); load(startMs, version, audioIndex, subtitleIndex) } }
+                    // Mitten in einer Wiederherstellung: nach kurzer Pause wieder anfragen, bis die Versuche aufgebraucht sind.
+                    fails in 1 until retryMax -> { patience = 0; fails++; scope.launch { delay(1_000); load(startMs, version, audioIndex, subtitleIndex) } }
+                    else -> { patience = 0; if (!switchSource(startMs, audioIndex, subtitleIndex)) fail(e.message.orEmpty(), startMs) }
+                }
             } finally { hint.cancel() }
         }
     }
@@ -308,8 +340,21 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         player.playWhenReady = true
     }
 
+    /** Quelle wechseln: die nächste verfügbare Fassung an der gleichen Stelle, solange es noch eine gibt, die nicht versucht wurde. */
+    private fun switchSource(at: Long?, audio: Int?, subtitle: Int?): Boolean {
+        val alt = alternative(versions, tried) ?: return false
+        tried.add(alt.id)
+        fails = 0; patience = 0
+        Toast.makeText(appContext, "Quelle wechselt: ${alt.label}", Toast.LENGTH_LONG).show()
+        load(at, alt.id, audio, subtitle)
+        return true
+    }
+
+    /** Vom Knopf beim Stocken: die angebotene andere Quelle nehmen. */
+    fun tryAlternative() { stallAlt?.let { switchSource(now(), serverAudio(), burned()) } }
+
     private fun fail(text: String, at: Long?) {
-        fails = 0
+        fails = 0; patience = 0; statusShare = null
         finish()
         resumeAt = at
         status = null
@@ -324,8 +369,10 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     private fun report(event: String) {
         val i = info ?: return
         app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }, nextPressed && event == "stop"),
-            { r -> if (event != "stop") scope.launch { watchTime(r) } })
+            { r -> if (event != "stop") scope.launch { showNotice(r.notice); watchTime(r) } })
     }
+
+    private fun showNotice(n: Notice?) { notice = n; noticeAt = android.os.SystemClock.elapsedRealtime() }
 
     private var warned = 0
     /** Tageslimit und Schlafenszeit (Medienlotse): Hinweis bei 5 und 1 Minute, bei 0 endet die Wiedergabe. */
@@ -409,7 +456,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     /** Auf der Detailseite gewählte Fassung: gilt wie eine Wahl im Menü. */
     fun start(startMs: Long?, version: String?) { picked = version != null; load(startMs, version) }
 
-    fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) { picked = true; use = caps; load(now(), version) } }
+    fun chooseVersion(version: String) { if (info?.versions?.find { it.selected }?.id != version) { picked = true; use = caps; tried.clear(); load(now(), version) } }
 }
 
 @OptIn(UnstableApi::class)
@@ -436,7 +483,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < lead && state.status == null
     val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
     val offerSkip = inIntro && !offerNext
-    val offer = offerNext || offerSkip
+    val offerAlt = state.stallAlt != null && state.error == null
+    val offer = offerNext || offerSkip || offerAlt
 
     fun back() { if (menu != null) { menu = null; focusNext = opener.value } else app.back() }
     BackHandler { back() }
@@ -452,6 +500,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         val next = info?.next
         if (next != null && touched == seen && state.playing && state.error == null && menu == null) app.replace(Screen.Player(next.id, false))
     }
+    LaunchedEffect(offerAlt) { if (offerAlt) { menu = null; visible = false } }   // Leiste weg, der Knopf bekommt den Fokus
     LaunchedEffect(visible, menu, state.error, offer) {
         if (state.error != null || menu != null) return@LaunchedEffect
         if (visible) focusSoon(focusNext) else if (!offer) focusSoon(root)
@@ -507,7 +556,14 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             })
 
         if (visible && state.error == null) Controls(state, play, bar, { onBar = it }) { kind, from -> opener.value = from; menu = kind }
-        state.status?.let { Heading(it.ifEmpty { "Lädt …" }, Modifier.align(Alignment.Center), 1.8f) }
+        if (state.stallTicks >= STALL_SHOW_S * 2 && state.error == null) StallHint(state, Modifier.align(Alignment.Center))
+        else state.status?.let { text ->
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Heading(text.ifEmpty { "Lädt …" }, size = 1.8f)
+                state.statusShare?.let { ProgressBar(it, Modifier.padding(top = 1.u)) }
+            }
+        }
+        NoticeBanner(state, Modifier.align(Alignment.TopCenter))
         if (offerNext && !visible) {
             val focus = remember { FocusRequester() }
             TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
@@ -535,6 +591,41 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             }
             LaunchedEffect(Unit) { focusSoon(focus) }
         }
+    }
+}
+
+/** Wartungshinweis oben im Bild; der Zähler läuft zwischen den Meldungen des Servers (alle 10 s) weiter. */
+@Composable
+private fun NoticeBanner(state: PlayerState, modifier: Modifier) {
+    val n = state.notice ?: return
+    var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(n) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1_000) } }
+    val left = n.inS - (now - state.noticeAt) / 1000
+    Box(modifier.padding(top = 2.u).background(Color(0xCC000000), RoundedCornerShape(3.u)).padding(horizontal = 2.u, vertical = .8.u)) {
+        Label(noticeText(n.text, left.coerceAtLeast(0)), size = 1.5f, color = TextColor, align = TextAlign.Center, lines = 2)
+    }
+}
+
+/** „Das Bild stockt“: gleich geht's weiter, Puffer als Balken, nach einer Weile die andere Quelle zur Wahl. */
+@Composable
+private fun StallHint(state: PlayerState, modifier: Modifier) {
+    val alt = state.stallAlt
+    val focus = remember { FocusRequester() }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Heading("Das Bild stockt. Gleich geht's weiter …", size = 1.8f)
+        ProgressBar(bufferShare(state.bufferAheadMs), Modifier.padding(top = 1.u))
+        Label("Puffer ${minOf(state.bufferAheadMs / 1000, BUFFER_GOAL_S.toLong())} von $BUFFER_GOAL_S s", Modifier.padding(top = .6.u), 1.3f, Muted)
+        if (alt != null) {
+            TvButton("Andere Quelle versuchen: ${alt.label}", Modifier.padding(top = 1.6.u).focusRequester(focus), R.drawable.ic_versions, primary = true) { state.tryAlternative() }
+            LaunchedEffect(alt.id) { focusSoon(focus) }
+        }
+    }
+}
+
+@Composable
+internal fun ProgressBar(share: Float, modifier: Modifier = Modifier) {
+    Box(modifier.width(24.u).height(.5.u).background(Color(0x40FFFFFF), RoundedCornerShape(.25.u))) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(.5.u).background(Accent, RoundedCornerShape(.25.u)))
     }
 }
 

@@ -1,0 +1,31 @@
+package com.haesslicherbob.exflix.ui
+
+import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.Version
+
+// Reine Regeln für Unterbrechungen im Player (ohne Android, damit sie sich einzeln prüfen lassen).
+
+/** So oft (alle 2 s) wartet der Player auf einen Server, der nicht antwortet, z. B. beim Neustart: 90 Sekunden. */
+internal const val PATIENCE_MAX = 45
+/** Ab so vielen Sekunden Stocken erscheint „Gleich geht's weiter“. */
+internal const val STALL_SHOW_S = 3
+/** Ab so vielen Sekunden Stocken wird eine andere Quelle angeboten. */
+internal const val STALL_ALT_S = 12
+/** So viele Sekunden Vorlauf gelten als „Puffer voll“. */
+internal const val BUFFER_GOAL_S = 8
+
+/** Der Server startet neu oder ist kurz weg (keine Verbindung oder 502 bis 504). */
+internal fun serverDown(e: ApiError) = e.status == 0 || e.status in 502..504
+
+/** Eine andere verfügbare Quelle, die in dieser Wiedergabe noch nicht versucht wurde. */
+internal fun alternative(versions: List<Version>, tried: Set<String>): Version? = versions.firstOrNull { it.available && it.id !in tried }
+
+/** Anteil des Puffers am Ziel (0 bis 1). */
+internal fun bufferShare(aheadMs: Long): Float = (aheadMs / 1000f / BUFFER_GOAL_S).coerceIn(0f, 1f)
+
+/** Zeile für den Wartungshinweis; [leftS] zählt herunter. */
+internal fun noticeText(text: String, leftS: Long): String = when {
+    leftS <= 0 -> "Wartung läuft: Die Wiedergabe stockt kurz und geht gleich weiter."
+    leftS < 60 -> "Wartung in $leftS s: $text"
+    else -> "Wartung in ${(leftS + 59) / 60} Min.: $text"
+}

@@ -47,6 +47,20 @@ class ApiTest {
         assertEquals("/api/v1/persons/p?profile_id=p1", server.takeRequest().path)
     }
 
+    @Test fun missingEpisodesAndSeasonsCanBeWished() = runBlocking {
+        answer("""{"series_id":"s","seasons":[{"season":2,"title":"Staffel 2","count":4,"subtitle":"4 Folgen","upcoming":false,"extras":false,"wish":null}],
+            "episodes":[{"season":1,"episode":3,"title":"Teil 3","subtitle":"S1 F3","overview":null,"upcoming":true,"wish":{"id":-3,"status":"offen","status_text":"Wartet auf Freigabe"}}],"orders":[{"id":"g1"}]}""")
+        val m = api.missing("s")
+        assertEquals(listOf("Staffel 2", 4), listOf(m.seasons.single().title, m.seasons.single().count))
+        assertEquals(listOf(-3, true), listOf(m.episodes.single().wish!!.id, m.episodes.single().upcoming))
+        assertEquals("/api/v1/series/s/missing?profile_id=p1", server.takeRequest().path)
+        answer("""{"series_id":"s","seasons":[],"episodes":[]}""")
+        api.missingWish("s", 2, null)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/series/s/missing/wish", request.path)
+        assertEquals("""{"profile_id":"p1","season":2,"episode":null}""", request.body.readUtf8())
+    }
+
     @Test fun filtersAreRepeatedAndEncoded() = runBlocking {
         answer("""{"items":[],"total":0,"total_text":"0 Filme","start":0,"next_start":null,"message":"Nichts"}""")
         api.library("movies", listOf("f" to "genre:Action & Co", "f" to "year:1980s", "letter" to null))

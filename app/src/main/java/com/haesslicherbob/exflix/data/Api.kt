@@ -109,6 +109,10 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     suspend fun liveSelect(id: String, stream: String): Empty = send("POST", "live/$id/streams", LiveStreamPick(profileId, stream))
     /** MPEG-TS-Strom eines Senders (läuft, bis der Player schließt). */
     fun liveStream(id: String): String = base.newBuilder().addPathSegments("api/v1/live/$id/stream").addQueryParameter("profile_id", profileId).build().toString()
+    /** Fehlende Staffeln und Folgen einer Serie gegenüber TMDB (nur mit Medienlotse; sonst leer). */
+    suspend fun missing(id: String): Missing = get("series/$id/missing")
+    /** Wünscht eine fehlende Folge ([episode]) oder ganze Staffel (null); der Administrator entscheidet. */
+    suspend fun missingWish(id: String, season: Int, episode: Int?): Missing = send("POST", "series/$id/missing/wish", MissingWishRequest(profileId, season, episode))
     suspend fun wishes(): WishList = get("wishes")
     suspend fun wishSearch(text: String): WishSearch = get("wishes/search", "q" to text)
     suspend fun wishAdd(hit: WishHit): WishList = send("POST", "wishes", WishRequest(profileId, hit.kind, hit.tmdbId, hit.title, hit.year, hit.imagePath))

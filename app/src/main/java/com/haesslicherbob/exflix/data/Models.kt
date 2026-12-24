@@ -89,7 +89,7 @@ interface Title {
 @Serializable data class PersonDetail(
     val id: String, val name: String, val image: String? = null, val biography: String? = null,
     val facts: List<String> = emptyList(), val items: List<Card> = emptyList(), val message: String? = null)
-@Serializable data class Season(val id: String, val title: String, val played: Boolean = false)
+@Serializable data class Season(val id: String, val title: String, val played: Boolean = false, val number: Int? = null)
 @Serializable data class Detail(
     override val id: String, override val title: String, override val subtitle: String? = null,
     override val overview: String? = null, override val meta: List<String> = emptyList(),
@@ -106,6 +106,17 @@ interface Title {
     @SerialName("continue_label") val continueLabel: String = "",
     val versions: List<Version> = emptyList()) : Title
 @Serializable data class Episodes(val items: List<Card>, @SerialName("focus_index") val focusIndex: Int = 0)
+
+/** Was bei TMDB steht, aber nicht in der Bibliothek liegt (nur Anzeige und Wunsch). Wunschnummern sind negativ. */
+@Serializable data class MissingWish(val id: Int, val status: String, @SerialName("status_text") val statusText: String)
+@Serializable data class MissingEpisode(
+    val season: Int, val episode: Int, val title: String, val subtitle: String? = null, val overview: String? = null,
+    val upcoming: Boolean = false, val wish: MissingWish? = null)
+@Serializable data class MissingSeason(
+    val season: Int, val title: String, val count: Int = 0, val subtitle: String? = null,
+    val upcoming: Boolean = false, val extras: Boolean = false, val wish: MissingWish? = null)
+@Serializable data class Missing(val seasons: List<MissingSeason> = emptyList(), val episodes: List<MissingEpisode> = emptyList())
+@Serializable data class MissingWishRequest(@SerialName("profile_id") val profileId: String, val season: Int, val episode: Int? = null)
 
 @Serializable data class ClientCaps(
     val containers: List<String>, @SerialName("video_codecs") val videoCodecs: List<String>,

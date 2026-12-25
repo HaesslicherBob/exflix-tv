@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +73,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import coil3.compose.AsyncImage
 import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.LocalEntry
@@ -446,7 +448,13 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             Key.MediaStop -> { app.back(); true }
             else -> false
         }
-    }.focusRequester(root).focusable()) {
+    }.focusRequester(root).focusable()
+        // Tablet: Tippen zeigt den Sendernamen und öffnet die Streamwahl, nach oben/unten wischen schaltet um.
+        .pointerInput(choices, streams?.current, picker) { detectTapGestures { if (picker) picker = false else { label = true; if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true } } } }
+        .pointerInput(picker) {
+            var drag = 0f
+            detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (catchupStart == null && !picker) { if (drag < -120f) zap(1) else if (drag > 120f) zap(-1) } }) { change, dy -> change.consume(); drag += dy }
+        }) {
         AndroidView({ PlayerView(it).apply {
             this.player = player
             useController = false
@@ -469,7 +477,7 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             choices.forEachIndexed { i, c ->
                 val on = i == pick
                 Label(if (c.disturbed) "${c.label} – zuletzt gestört" else c.label,
-                    Modifier.fillMaxWidth().background(if (on) Color.White else Color.Transparent).padding(.8.u, .6.u), 1.5f,
+                    Modifier.fillMaxWidth().pointerInput(i, choices) { detectTapGestures { choose(i) } }.background(if (on) Color.White else Color.Transparent).padding(.8.u, .6.u), 1.5f,
                     if (on) Color(0xFF111111) else TextColor, if (c.id == streams?.current) FontWeight.Bold else FontWeight.Normal)
             }
             Label("Gilt für alle, die diesen Sender gerade sehen.", size = 1.2f, color = Muted)

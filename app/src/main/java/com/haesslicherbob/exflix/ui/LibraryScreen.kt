@@ -41,7 +41,6 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.LocalEntry
 import com.haesslicherbob.exflix.R

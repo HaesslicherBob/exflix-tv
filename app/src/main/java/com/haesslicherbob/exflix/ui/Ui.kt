@@ -61,8 +61,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ClickableSurfaceBorder
+import androidx.tv.material3.ClickableSurfaceColors
+import androidx.tv.material3.ClickableSurfaceScale
+import androidx.tv.material3.ClickableSurfaceShape
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Surface
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.input.pointer.pointerInput
 import coil3.compose.AsyncImage
 import com.haesslicherbob.exflix.Entry
 import com.haesslicherbob.exflix.LocalApp
@@ -156,6 +163,24 @@ fun FocusAtStart(before: Dp, content: @Composable () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content)
+}
+
+/**
+ * Wie die Fläche der TV-Bibliothek, reagiert aber auch auf Fingertipp (die TV-Fläche kennt nur Fernbedienung):
+ * Tippen löst [onClick] aus, langes Drücken [onLongClick]. Die Fernbedienung bleibt unverändert.
+ */
+@Composable
+fun Surface(onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, enabled: Boolean = true,
+            shape: ClickableSurfaceShape = androidx.tv.material3.ClickableSurfaceDefaults.shape(),
+            colors: ClickableSurfaceColors = androidx.tv.material3.ClickableSurfaceDefaults.colors(),
+            scale: ClickableSurfaceScale = androidx.tv.material3.ClickableSurfaceDefaults.scale(),
+            border: ClickableSurfaceBorder = androidx.tv.material3.ClickableSurfaceDefaults.border(),
+            content: @Composable BoxScope.() -> Unit) {
+    val click by rememberUpdatedState(onClick)
+    val long by rememberUpdatedState(onLongClick)
+    androidx.tv.material3.Surface(onClick, modifier.pointerInput(enabled) {
+        if (enabled) detectTapGestures(onLongPress = { long?.invoke() }, onTap = { click() })
+    }, onLongClick, enabled, shape = shape, colors = colors, scale = scale, border = border, content = content)
 }
 
 // ---- Bausteine ---------------------------------------------------------------

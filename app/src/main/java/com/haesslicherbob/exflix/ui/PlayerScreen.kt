@@ -9,6 +9,10 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -421,6 +425,17 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         seeking = scope.launch { delay(450); player.seekTo(to); target = null; scrubbing = false }
     }
 
+    /** Auf eine Stelle der Leiste tippen oder ziehen: springt (kurz nach dem letzten Zug) an [share] der Laufzeit. */
+    fun scrubTo(share: Float) {
+        if (!started || duration <= 0) return
+        val to = (duration * share.coerceIn(0f, 1f)).toLong().coerceIn(0, maxOf(0, duration - 3_000))
+        target = to
+        position = to
+        scrubbing = true
+        seeking?.cancel()
+        seeking = scope.launch { delay(450); player.seekTo(to); target = null; scrubbing = false }
+    }
+
     /** In der Originaldatei schaltet der Player selbst um, sonst fragt er den Server neu. */
     fun chooseAudio(track: Track) {
         val i = info ?: return
@@ -537,7 +552,9 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent(::onKey).focusRequester(root).focusable()) {
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent(::onKey).focusRequester(root).focusable()
+        // Tablet: Tippen blendet die Bedienleiste ein und aus (oder schließt ein offenes Menü).
+        .pointerInput(Unit) { detectTapGestures { if (menu != null) { menu = null; focusNext = opener.value } else if (visible) { touched++; visible = false } else show(play) } }) {
         AndroidView({ PlayerView(it).apply {
             player = state.player
             useController = false
@@ -660,7 +677,12 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
                 Spacer(Modifier.weight((1f - share).coerceAtLeast(.001f)))
             }
         }
-        Box(Modifier.fillMaxWidth().height(2.4.u).focusRequester(bar).onFocusChanged { focused = it.isFocused; onBar(it.isFocused); if (it.isFocused) name = "" }
+        var barWidth by remember { mutableStateOf(1) }
+        Box(Modifier.fillMaxWidth().height(2.4.u).onSizeChanged { barWidth = it.width.coerceAtLeast(1) }
+            // Tablet: auf die Leiste tippen oder den Finger ziehen springt dorthin.
+            .pointerInput(Unit) { detectTapGestures { state.scrubTo(it.x / barWidth) } }
+            .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> change.consume(); state.scrubTo(change.position.x / barWidth) } }
+            .focusRequester(bar).onFocusChanged { focused = it.isFocused; onBar(it.isFocused); if (it.isFocused) name = "" }
             .focusable().semantics { contentDescription = "Position" }, Alignment.Center) {
             Progress(share, Modifier.height(if (focused) 8.dp else 5.dp))
         }

@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.LocalEntry
 import com.haesslicherbob.exflix.R

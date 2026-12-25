@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import com.haesslicherbob.exflix.LocalApp
 import com.haesslicherbob.exflix.MOVIES
 import com.haesslicherbob.exflix.R

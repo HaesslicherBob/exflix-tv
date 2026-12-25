@@ -53,12 +53,28 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = this
             androidx.compose.runtime.LaunchedEffect(Unit) { holder.app.watchUpdates(context) }
-            CompositionLocalProvider(LocalApp provides holder.app) {
+            // Alle Maße gelten für 960 dp Breite (1 Einheit = 1/96). Auf dem Tablet wird die Dichte so gesetzt, dass die Breite wieder 960 dp ergibt;
+            // am Fernseher bleibt alles, wie es ist.
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            val widthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.let { maxOf(it.width, it.height) }
+            val density = if (isTelevision(this)) base else androidx.compose.ui.unit.Density(designDensity(widthPx, base.density), base.fontScale)
+            CompositionLocalProvider(LocalApp provides holder.app, androidx.compose.ui.platform.LocalDensity provides density) {
                 Box(Modifier.fillMaxSize().background(Background)) { Current(holder.app) }
             }
         }
     }
 }
+
+/** Breite in dp, auf die alle Maße der Oberfläche ausgelegt sind. */
+const val DESIGN_WIDTH_DP = 960f
+
+/** Dichte, bei der eine Bildschirmbreite von [widthPx] genau [DESIGN_WIDTH_DP] ergibt; ohne Messung bleibt die Systemdichte. */
+fun designDensity(widthPx: Int, fallback: Float) = if (widthPx > 0) widthPx / DESIGN_WIDTH_DP else fallback
+
+/** Fernseher und Box (mit Fernbedienung) haben schon die richtige Dichte; Tablets und Handys nicht. */
+fun isTelevision(context: android.content.Context): Boolean =
+    (context.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 
 @Composable
 private fun Current(app: App) {

@@ -1,6 +1,7 @@
 package com.haesslicherbob.exflix.ui
 
 import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.PlayHint
 import com.haesslicherbob.exflix.data.Version
 
 // Reine Regeln für Unterbrechungen im Player (ohne Android, damit sie sich einzeln prüfen lassen).
@@ -29,3 +30,12 @@ internal fun noticeText(text: String, leftS: Long): String = when {
     leftS < 60 -> "Wartung in $leftS s: $text"
     else -> "Wartung in ${(leftS + 59) / 60} Min.: $text"
 }
+
+/** Die Hinweiszeile unter „Wird geladen“ und „Das Bild stockt“; leer, wenn alles in Ordnung ist. */
+internal fun hintLine(hint: PlayHint?): String? = hint?.text?.takeIf { it.isNotBlank() }
+
+/** Fehlertext mit dem letzten Hinweis des Medienlotsen dahinter, falls er den Grund kennt. */
+internal fun withReason(text: String, hint: PlayHint?): String = hintLine(hint)?.let { "$text $it" } ?: text
+
+/** Wie dringend der Hinweis ist: „info“ ist unauffällig, alles andere wird hervorgehoben. */
+internal fun hintIsWarning(hint: PlayHint?): Boolean = hint?.text != null && hint.severity != "info"

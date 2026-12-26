@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,6 +88,7 @@ import com.haesslicherbob.exflix.R
 import com.haesslicherbob.exflix.Screen
 import com.haesslicherbob.exflix.data.ApiError
 import com.haesslicherbob.exflix.data.Notice
+import com.haesslicherbob.exflix.data.PlayHint
 import com.haesslicherbob.exflix.data.Playback
 import com.haesslicherbob.exflix.data.PlaybackRequest
 import com.haesslicherbob.exflix.data.ProgressResult
@@ -131,6 +133,8 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     /** Halbsekunden, die das Bild schon stockt, und der Vorlauf dabei. */
     var stallTicks by mutableStateOf(0)
     var bufferAheadMs by mutableStateOf(0L)
+    /** Grund für langsames Laden oder Stocken vom Medienlotsen (Tempo, Anbieterwechsel, Ausfall); nur beim Laden und Stocken erfragt. */
+    var loadHint by mutableStateOf<PlayHint?>(null)
     private var versions: List<com.haesslicherbob.exflix.data.Version> = emptyList()
     private val tried = mutableSetOf<String>()
     private var patience = 0
@@ -230,6 +234,15 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 }
             }
         })
+        // Beim Laden und Stocken alle 2,5 s fragen, was los ist; sonst Ruhe und kein alter Hinweis.
+        scope.launch { while (isActive) {
+            val i = info
+            if (i != null && error == null && (!started || stallTicks > 0)) {
+                loadHint = runCatching { app.api.playbackHint(i.itemId, i.versions.find { it.selected }?.id) }.getOrNull()
+                    ?.takeIf { hintLine(it) != null }
+            } else if (started && stallTicks == 0) loadHint = null
+            delay(2_500)
+        } }
         scope.launch { while (isActive) {
             if (target == null) position = now()
             if (fails > 0 && started && player.isPlaying && position > okFrom + 15_000) fails = 0   // läuft wieder: Zähler zurück
@@ -358,11 +371,13 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     fun tryAlternative() { stallAlt?.let { switchSource(now(), serverAudio(), burned()) } }
 
     private fun fail(text: String, at: Long?) {
+        val full = withReason(text, loadHint)    // der letzte Hinweis des Medienlotsen erklärt oft, warum
+        loadHint = null
         fails = 0; patience = 0; statusShare = null
         finish()
         resumeAt = at
         status = null
-        error = text
+        error = full
     }
     fun retry() = load(resumeAt)
 
@@ -578,6 +593,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Heading(text.ifEmpty { "Lädt …" }, size = 1.8f)
                 state.statusShare?.let { ProgressBar(it, Modifier.padding(top = 1.u)) }
+                HintLine(state.loadHint, Modifier.padding(top = 1.u))
             }
         }
         NoticeBanner(state, Modifier.align(Alignment.TopCenter))
@@ -623,6 +639,15 @@ private fun NoticeBanner(state: PlayerState, modifier: Modifier) {
     }
 }
 
+/** Grund für langsames Laden oder Stocken (z. B. „Der Anbieter lädt gerade nur mit 0,8 MB/s“); Warnungen in Gelb. */
+@Composable
+private fun HintLine(hint: PlayHint?, modifier: Modifier = Modifier) {
+    val text = hintLine(hint) ?: return
+    Box(modifier.widthIn(max = 60.u)) {
+        Label(text, size = 1.4f, color = if (hintIsWarning(hint)) Color(0xFFF5B942) else Muted, align = TextAlign.Center, lines = 3)
+    }
+}
+
 /** „Das Bild stockt“: gleich geht's weiter, Puffer als Balken, nach einer Weile die andere Quelle zur Wahl. */
 @Composable
 private fun StallHint(state: PlayerState, modifier: Modifier) {
@@ -632,6 +657,7 @@ private fun StallHint(state: PlayerState, modifier: Modifier) {
         Heading("Das Bild stockt. Gleich geht's weiter …", size = 1.8f)
         ProgressBar(bufferShare(state.bufferAheadMs), Modifier.padding(top = 1.u))
         Label("Puffer ${minOf(state.bufferAheadMs / 1000, BUFFER_GOAL_S.toLong())} von $BUFFER_GOAL_S s", Modifier.padding(top = .6.u), 1.3f, Muted)
+        HintLine(state.loadHint, Modifier.padding(top = .8.u))
         if (alt != null) {
             TvButton("Andere Quelle versuchen: ${alt.label}", Modifier.padding(top = 1.6.u).focusRequester(focus), R.drawable.ic_versions, primary = true) { state.tryAlternative() }
             LaunchedEffect(alt.id) { focusSoon(focus) }

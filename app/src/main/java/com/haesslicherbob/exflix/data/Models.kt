@@ -164,6 +164,10 @@ interface Title {
     @SerialName("seek_step_ms") val seekStepMs: Long = 10_000,
     /** Fehlversuche in Folge, nach denen der Player einen Fehler zeigt (vorher fragt er selbst eine neue Sitzung an). */
     @SerialName("retry_max") val retryMax: Int = 3)
+/** Warum es gerade langsam lädt oder stockt (vom Medienlotsen, fertig formuliert; leer = alles in Ordnung). */
+@Serializable data class PlayHint(
+    val code: String? = null, val severity: String = "info", val text: String? = null,
+    @SerialName("rate_mbs") val rateMbs: Double? = null, @SerialName("loaded_percent") val loadedPercent: Int? = null)
 @Serializable data class ProgressResult(
     val saved: Boolean = false, val played: Boolean = false,
     @SerialName("time_left_s") val timeLeftS: Int? = null, @SerialName("time_message") val timeMessage: String? = null,

@@ -147,14 +147,25 @@ class ApiTest {
     }
 
     @Test fun downloadsListStartAndControl() = runBlocking {
-        answer("""{"ready":true,"neu":1,"items":[{"id":7,"item_id":"a","title":"Matrix","status":"lädt","progress":0.42,"text":"Lädt 42 %"}]}""")
+        answer("""{"ready":true,"neu":1,"items":[{"id":7,"item_id":"a","title":"Matrix","status":"lädt","progress":0.42,"text":"Lädt 42 %",
+            "provider":"Erster","provider_state":"used","provider_text":"Anbieter: Erster (genutzt)"}]}""")
         val d = api.downloads().items.single()
         assertEquals(listOf("a", "Lädt 42 %", 0.42f), listOf(d.itemId, d.text, d.progress))
+        assertEquals(listOf("Erster", "used", "Anbieter: Erster (genutzt)"), listOf(d.provider, d.providerState, d.providerText))
         assertEquals("/api/v1/downloads", server.takeRequest().path)
         answer("""{"count":1}""")
         assertEquals(1, api.download("a").count)
         val start = server.takeRequest()
         assertEquals(listOf("POST", "/api/v1/items/a/download"), listOf(start.method, start.path))
+        answer("""{"total":1,"providers":[{"id":3,"name":"Erster","version":"1080p","reachable":true,"count":1,"first_choice":true},
+            {"id":4,"name":"Zweiter","version":"720p","reachable":false,"count":1,"first_choice":false}]}""")
+        val p = api.downloadProviders("a").providers
+        assertEquals(listOf("Erster", "Zweiter"), p.map { it.name })
+        assertEquals(listOf(true, false), p.map { it.firstChoice })
+        assertEquals("/api/v1/items/a/download/providers", server.takeRequest().path)
+        answer("""{"count":1}""")
+        assertEquals(1, api.download("a", 4).count)
+        assertEquals("""{"provider":4}""", server.takeRequest().body.readUtf8())
         answer("""{"ok":true}""")
         api.downloadControl(7, "pause")
         assertEquals("/api/v1/downloads/7/pause", server.takeRequest().path)

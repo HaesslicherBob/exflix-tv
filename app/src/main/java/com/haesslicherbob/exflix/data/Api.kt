@@ -139,7 +139,9 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     fun apkRequest(update: AppUpdate): Request = Request.Builder().url(url(update.url)).build()
     suspend fun trailer(id: String): Trailer = get("items/$id/trailer")
     suspend fun downloads(): DownloadList = get("downloads", profile = false)
-    suspend fun download(itemId: String): DownloadStarted = send("POST", "items/$itemId/download", Empty())
+    suspend fun downloadProviders(itemId: String): DownloadProviders = get("items/$itemId/download/providers", profile = false)
+    /** [provider] = Anbieter aus [downloadProviders]; null = erste Wahl des Servers. */
+    suspend fun download(itemId: String, provider: Int? = null): DownloadStarted = send("POST", "items/$itemId/download", DownloadStart(provider))
     suspend fun downloadControl(id: Int, action: String): Ok = send("POST", "downloads/$id/$action", Empty())
     suspend fun playback(request: PlaybackRequest): Playback = send("POST", "playback", request)
     suspend fun playbackHint(itemId: String, versionId: String?): PlayHint =

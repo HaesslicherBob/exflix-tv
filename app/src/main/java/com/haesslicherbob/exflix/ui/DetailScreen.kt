@@ -145,12 +145,13 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
         var chosen by entry.keep("version") { mutableStateOf<String?>(null) } as MutableState<String?>
         val preset = d.versions.find { it.selected }?.id
         val pick = chosen?.takeIf { it != preset }
+        var downloadHint by remember { mutableStateOf<String?>(null) }
         Row(Modifier.padding(top = 1.4.u).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
             d.playItemId?.let { play ->
                 TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false, pick)) }
                 if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }
             }
-            d.playItemId?.let { DownloadButton(it) }
+            d.playItemId?.let { DownloadButton(it) { text -> downloadHint = text } }
             TrailerButton(d.id)
             TvButton(d.favoriteLabel, Modifier.remembered("favorite"), if (d.favorite) R.drawable.ic_heart_full else R.drawable.ic_heart) { flag("favorite", !d.favorite) }
             if (d.watchlistLabel.isNotEmpty())
@@ -160,6 +161,7 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
             if (d.recommendationLabel.isNotEmpty()) TvButton(d.recommendationLabel, Modifier.remembered("hide-recommendation"), R.drawable.ic_close) { hideRecommendation() }
             if (d.type != "episode") TvButton("Empfehlen", Modifier.remembered("recommend"), R.drawable.ic_send) { recommend = true }
         }
+        downloadHint?.let { Label(it, Modifier.padding(top = .6.u), color = Muted) }
         if (d.versions.size > 1 || d.versions.any { !it.available }) Versions(d.versions, chosen ?: preset) { chosen = it }
     }
 }
@@ -187,32 +189,67 @@ private fun TrailerButton(itemId: String) {
 
 /** Lädt die Datei auf den Server (Medienlotse). Den Text liefert der Server; ohne Download-Funktion fehlt der Knopf. */
 @Composable
-private fun DownloadButton(itemId: String) {
+private fun DownloadButton(itemId: String, showProvider: (String?) -> Unit) {
     val app = LocalApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var supported by remember { mutableStateOf(true) }
     var current by remember { mutableStateOf<Download?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var choosing by remember { mutableStateOf(false) }
     LaunchedEffect(itemId, tick) {
         try {
             current = app.api.downloads().items.find { it.itemId == itemId }
+            showProvider(current?.providerText)
         } catch (e: ApiError) { if (e.status == 501) supported = false }
         if (current?.status == "wartet" || current?.status == "lädt") { delay(3_000); tick++ }
     }
     if (!supported) return
+    if (choosing) ProviderDialog(itemId) { started -> choosing = false; if (started) tick++ }
     TvButton(current?.text ?: "Herunterladen", Modifier.remembered("download"), R.drawable.ic_download) {
         val now = current
         scope.launch {
             try {
                 when {
-                    now == null -> app.api.download(itemId)
+                    now == null -> { choosing = true; return@launch }
                     now.status == "fertig" -> Unit
                     now.status == "wartet" || now.status == "lädt" -> app.api.downloadControl(now.id, "pause")
                     else -> app.api.downloadControl(now.id, "weiter")
                 }
                 tick++
             } catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+/** Vor dem Download: welche Anbieter den Titel liefern, erste Wahl zuerst; Auswahl startet den Download. */
+@Composable
+private fun ProviderDialog(itemId: String, close: (started: Boolean) -> Unit) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<com.haesslicherbob.exflix.data.DownloadProvider>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(itemId) {
+        try { list = app.api.downloadProviders(itemId).providers } catch (e: ApiError) { error = e.message }
+    }
+    LaunchedEffect(list, error) { if (list != null || error != null) focusSoon(focus) }
+    androidx.compose.ui.window.Dialog({ close(false) }) {
+        Column(Modifier.width(52.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+            Heading("Herunterladen von …", size = 2f, lines = 2)
+            val providers = list
+            if (error != null) Label(error!!, color = TextColor, lines = 3)
+            else if (providers == null) Label("Wird geladen …", color = Muted)
+            else if (providers.isEmpty()) Label("Kein Anbieter liefert diesen Titel.", color = TextColor)
+            else for ((n, p) in providers.withIndex()) MenuItem(
+                "${p.name} · ${p.version}" + (if (p.firstChoice) " (erste Wahl)" else "") + (if (p.reachable) "" else " (nicht erreichbar)"),
+                if (n == 0) Modifier.focusRequester(focus) else Modifier) {
+                scope.launch {
+                    try { app.api.download(itemId, if (p.firstChoice) null else p.id); close(true) }
+                    catch (e: ApiError) { Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
+                }
+            }
         }
     }
 }

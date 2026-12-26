@@ -142,6 +142,8 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     suspend fun download(itemId: String): DownloadStarted = send("POST", "items/$itemId/download", Empty())
     suspend fun downloadControl(id: Int, action: String): Ok = send("POST", "downloads/$id/$action", Empty())
     suspend fun playback(request: PlaybackRequest): Playback = send("POST", "playback", request)
+    suspend fun playbackHint(itemId: String, versionId: String?): PlayHint =
+        get("playback/hint", "item_id" to itemId, "version_id" to versionId)
 
     /** Läuft auch weiter, wenn der Player schon geschlossen ist. */
     fun report(request: ProgressRequest, onResult: (ProgressResult) -> Unit = {}) {

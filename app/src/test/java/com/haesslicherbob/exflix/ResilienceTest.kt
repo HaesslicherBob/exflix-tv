@@ -1,11 +1,15 @@
 package com.haesslicherbob.exflix
 
 import com.haesslicherbob.exflix.data.ApiError
+import com.haesslicherbob.exflix.data.PlayHint
 import com.haesslicherbob.exflix.data.ProgressResult
 import com.haesslicherbob.exflix.data.Version
 import com.haesslicherbob.exflix.data.json
 import com.haesslicherbob.exflix.ui.alternative
 import com.haesslicherbob.exflix.ui.bufferShare
+import com.haesslicherbob.exflix.ui.hintIsWarning
+import com.haesslicherbob.exflix.ui.hintLine
+import com.haesslicherbob.exflix.ui.withReason
 import com.haesslicherbob.exflix.ui.noticeText
 import com.haesslicherbob.exflix.ui.serverDown
 import org.junit.Assert.assertEquals
@@ -53,5 +57,21 @@ class ResilienceTest {
         val r = json.decodeFromString<ProgressResult>("""{"saved":true,"played":false,"notice":{"text":"Wartung in 5 Minuten","in_s":300},"extra":1}""")
         assertEquals(300L, r.notice?.inS)
         assertNull(json.decodeFromString<ProgressResult>("""{"saved":true}""").notice)
+    }
+
+    @Test fun hintComesFromServerTextAndColorsWarnings() {
+        val slow = json.decodeFromString<PlayHint>("""{"code":"langsam","severity":"warn","text":"Der Anbieter lädt gerade nur mit 0,8 MB/s.","rate_mbs":0.8,"loaded_percent":25}""")
+        assertEquals("Der Anbieter lädt gerade nur mit 0,8 MB/s.", hintLine(slow))
+        assertTrue(hintIsWarning(slow))
+        assertEquals(25, slow.loadedPercent)
+        val ok = json.decodeFromString<PlayHint>("""{"rate_mbs":8.0}""")
+        assertNull(hintLine(ok)); assertFalse(hintIsWarning(ok)); assertNull(hintLine(null))
+        assertFalse(hintIsWarning(PlayHint(text = "Andere Fassung springt ein.")))
+    }
+
+    @Test fun errorTextGetsTheReasonAppended() {
+        val h = PlayHint(code = "abbruch", severity = "error", text = "Das Laden wurde unterbrochen.")
+        assertEquals("Die Wiedergabe ist fehlgeschlagen. Das Laden wurde unterbrochen.", withReason("Die Wiedergabe ist fehlgeschlagen.", h))
+        assertEquals("Die Wiedergabe ist fehlgeschlagen.", withReason("Die Wiedergabe ist fehlgeschlagen.", null))
     }
 }

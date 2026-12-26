@@ -87,7 +87,14 @@ interface Title {
 @Serializable data class Ok(val ok: Boolean = true)
 @Serializable data class Download(
     val id: Int, @SerialName("item_id") val itemId: String? = null, val title: String, val status: String,
-    val progress: Float? = null, val text: String)
+    val progress: Float? = null, val text: String,
+    val provider: String? = null, @SerialName("provider_state") val providerState: String? = null,
+    @SerialName("provider_text") val providerText: String? = null)
+@Serializable data class DownloadProvider(
+    val id: Int, val name: String, val version: String = "", val reachable: Boolean = true,
+    val count: Int = 0, @SerialName("first_choice") val firstChoice: Boolean = false)
+@Serializable data class DownloadProviders(val total: Int = 0, val providers: List<DownloadProvider> = emptyList())
+@Serializable data class DownloadStart(val provider: Int? = null)
 @Serializable data class DownloadList(val ready: Boolean = true, val items: List<Download> = emptyList())
 @Serializable data class DownloadStarted(val count: Int = 0)
 

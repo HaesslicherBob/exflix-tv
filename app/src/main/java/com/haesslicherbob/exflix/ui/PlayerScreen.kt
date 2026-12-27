@@ -177,7 +177,11 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
-    val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+    /** Direkt gespielt zählt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) ist nur ein Anhalt und kann bei einzelnen Folgen falsch sein. */
+    val duration: Long get() {
+        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+        return (if (info?.mode == "direct") real else null) ?: info?.durationMs ?: real ?: 0
+    }
 
     init {
         if (BuildConfig.DEBUG) player.addAnalyticsListener(EventLogger())
@@ -555,10 +559,12 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 touched++
                 if (menu != null) return false
                 val side = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-                if (side != 0 && (!visible && !offer || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
-                if (visible || offer) return false
+                // Der Knopf „Nächste Folge“ / „Intro überspringen“ hält den Fokus, sperrt die Bedienung aber nicht:
+                // Links/Rechts spulen, Hoch/Runter öffnen die Leiste (dann ist der Knopf weg); nur Mitte/OK löst den Knopf aus.
+                if (side != 0 && (!visible || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
+                if (visible) return false
                 when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { state.toggle(); show(play) }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (offer) return false; state.toggle(); show(play) }
                     Key.DirectionUp, Key.DirectionDown -> show(play)
                     else -> return false
                 }

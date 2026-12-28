@@ -63,10 +63,10 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DetailScreen(id: String) {
+fun DetailScreen(id: String, episode: String? = null) {
     val app = LocalApp.current
     val entry = LocalEntry.current
-    val state = loaded("item") { app.api.item(id) }
+    val state = loaded("item") { app.api.item(id, episode) }
     Content(state) { d ->
         InitialFocus(if (d.playItemId != null) "play" else "favorite")
         var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId.orEmpty()) } as MutableState<String>
@@ -90,7 +90,7 @@ fun DetailScreen(id: String) {
                             }
                         }
                     }
-                    if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
+                    if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season, episode) }
                     item("missing") { MissingRows(d.id, d.seasons.firstOrNull { it.id == season }?.number) }
                 }
                 if (d.cast.isNotEmpty()) item("cast") {
@@ -278,10 +278,10 @@ private fun Versions(list: List<Version>, current: String?, pick: (String) -> Un
 }
 
 @Composable
-private fun EpisodeRow(series: String, season: String) {
+private fun EpisodeRow(series: String, season: String, episode: String?) {
     val app = LocalApp.current
     val entry = LocalEntry.current
-    val state = loaded("episodes:$season") { app.api.episodes(series, season) }
+    val state = loaded("episodes:$season") { app.api.episodes(series, season, episode) }
     val list = state.value ?: return Label(state.error ?: "Folgen werden geladen …", Modifier.padding(SafeX, 1.u).height(17.u), color = Muted)
     entry.keep("row:episodes:$season") { LazyListState(list.focusIndex) }
     CardRow("episodes:$season", null, SafeX) {

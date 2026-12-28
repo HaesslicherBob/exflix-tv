@@ -100,7 +100,7 @@ private fun Current(app: App) {
                 Screen.Live -> MenuFrame(s) { LiveScreen() }
                 is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)
                 Screen.Search -> MenuFrame(s) { SearchScreen() }
-                is Screen.Title -> DetailScreen(s.id)
+                is Screen.Title -> DetailScreen(s.id, s.episode)
                 is Screen.Person -> PersonScreen(s.id)
                 is Screen.Update -> UpdateScreen(s.update)
                 is Screen.Player -> PlayerScreen(s.id, s.restart, s.version)

@@ -80,7 +80,7 @@ fun StartScreen(kind: String?) {
                 }
                 home.message?.let { item("message") { Heading(it, Modifier.padding(MenuX, 2.u)) } }
                 items(home.rows, { it.id }) { r ->
-                    TitleRow(r.id, r.title, r.items, onFocus = { wanted = it }) { app.go(Screen.Title(it.id)) }
+                    TitleRow(r.id, r.title, r.items, onFocus = { wanted = it }) { app.go(it.screen()) }
                 }
             }
         }

@@ -32,7 +32,8 @@ sealed interface Screen {
     /** [catchupStart]: Beginn einer Sendung aus dem Archiv (Unix-Sekunden), sonst live. */
     data class LivePlayer(val id: String, val catchupStart: Double? = null) : Screen
     data object Search : Screen
-    data class Title(val id: String) : Screen
+    /** [episode]: Folge, die in der Serie vorgewählt ist (aus „Weiterschauen“). */
+    data class Title(val id: String, val episode: String? = null) : Screen
     data class Person(val id: String) : Screen
     data class Update(val update: AppUpdate) : Screen
     data class Player(val id: String, val restart: Boolean, val version: String? = null) : Screen

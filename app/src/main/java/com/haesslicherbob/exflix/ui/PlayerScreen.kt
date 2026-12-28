@@ -178,6 +178,11 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     }
 
     /** Direkt gespielt zählt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) ist nur ein Anhalt und kann bei einzelnen Folgen falsch sein. */
+    /** Länge stimmt: direkt vom Stream gelesen oder vom Medienlotsen gemessen (nicht nur die TMDB-Laufzeit in ganzen Minuten). */
+    val durationExact: Boolean get() {
+        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+        return (info?.mode == "direct" && real != null) || (info?.durationMs != null && info?.durationEstimated == false)
+    }
     val duration: Long get() {
         val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
         return (if (info?.mode == "direct") real else null) ?: info?.durationMs ?: real ?: 0
@@ -391,7 +396,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     private fun report(event: String) {
         val i = info ?: return
-        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }, nextPressed && event == "stop"),
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 && (durationExact || player.playbackState == Player.STATE_ENDED) }, nextPressed && event == "stop"),
             { r -> if (event != "stop") scope.launch { showNotice(r.notice); watchTime(r) } })
     }
 
@@ -514,7 +519,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     var focusNext by remember { mutableStateOf(play) }
     val info = state.info
     val lead = info?.outro?.leadMs ?: NEXT_BEFORE_END
-    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < lead && state.status == null
+    val offerNext = info?.next != null && state.duration > 0 && state.durationExact && state.duration - state.position < lead && state.status == null
     val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
     val offerSkip = inIntro && !offerNext
     val offerAlt = state.stallAlt != null && state.error == null

@@ -163,7 +163,7 @@ interface Title {
 @Serializable data class Playback(
     @SerialName("item_id") val itemId: String, @SerialName("session_id") val sessionId: String,
     val title: String, val subtitle: String? = null, val mode: String, val url: String,
-    @SerialName("start_ms") val startMs: Long, @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("start_ms") val startMs: Long, @SerialName("duration_ms") val durationMs: Long? = null, @SerialName("duration_estimated") val durationEstimated: Boolean = false,
     val versions: List<Version> = emptyList(), @SerialName("audio_tracks") val audioTracks: List<Track> = emptyList(),
     @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null, val intro: Intro? = null, val outro: Outro? = null,
     val trickplay: Trickplay? = null,

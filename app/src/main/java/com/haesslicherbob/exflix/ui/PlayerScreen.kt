@@ -177,16 +177,15 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
-    /** Direkt gespielt zählt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) ist nur ein Anhalt und kann bei einzelnen Folgen falsch sein. */
-    /** Länge stimmt: direkt vom Stream gelesen oder vom Medienlotsen gemessen (nicht nur die TMDB-Laufzeit in ganzen Minuten). */
-    val durationExact: Boolean get() {
-        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-        return (info?.mode == "direct" && real != null) || (info?.durationMs != null && info?.durationEstimated == false)
+    /** Länge des Players, aber nur wenn sie zur Angabe des Medienlotsen passt (±10 %): Bei laufender Pufferung ist sie nur der bisher gelesene Teil. */
+    private fun plausibleReal(): Long? {
+        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
+        val given = info?.durationMs?.takeIf { it > 0 } ?: return real
+        return real.takeIf { kotlin.math.abs(it - given) <= given / 10 }
     }
-    val duration: Long get() {
-        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-        return (if (info?.mode == "direct") real else null) ?: info?.durationMs ?: real ?: 0
-    }
+    /** Länge stimmt: vom Medienlotsen gemessen oder vom Player gelesen und dazu passend (nicht nur die TMDB-Laufzeit in ganzen Minuten). */
+    val durationExact: Boolean get() = (info?.durationMs != null && info?.durationEstimated == false) || (plausibleReal() != null && (info?.mode == "direct" || info?.durationEstimated == true))
+    val duration: Long get() = plausibleReal() ?: info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
 
     init {
         if (BuildConfig.DEBUG) player.addAnalyticsListener(EventLogger())

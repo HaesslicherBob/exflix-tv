@@ -177,7 +177,15 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
-    val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+    /** Länge des Players, aber nur wenn sie zur Angabe des Medienlotsen passt (±10 %): Bei laufender Pufferung ist sie nur der bisher gelesene Teil. */
+    private fun plausibleReal(): Long? {
+        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
+        val given = info?.durationMs?.takeIf { it > 0 } ?: return real
+        return real.takeIf { kotlin.math.abs(it - given) <= given / 10 }
+    }
+    /** Länge stimmt: vom Medienlotsen gemessen oder vom Player gelesen und dazu passend (nicht nur die TMDB-Laufzeit in ganzen Minuten). */
+    val durationExact: Boolean get() = (info?.durationMs != null && info?.durationEstimated == false) || (plausibleReal() != null && (info?.mode == "direct" || info?.durationEstimated == true))
+    val duration: Long get() = plausibleReal() ?: info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
 
     init {
         if (BuildConfig.DEBUG) player.addAnalyticsListener(EventLogger())
@@ -387,7 +395,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     private fun report(event: String) {
         val i = info ?: return
-        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }, nextPressed && event == "stop"),
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 && (durationExact || player.playbackState == Player.STATE_ENDED) }, nextPressed && event == "stop"),
             { r -> if (event != "stop") scope.launch { showNotice(r.notice); watchTime(r) } })
     }
 
@@ -510,7 +518,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     var focusNext by remember { mutableStateOf(play) }
     val info = state.info
     val lead = info?.outro?.leadMs ?: NEXT_BEFORE_END
-    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < lead && state.status == null
+    val offerNext = info?.next != null && state.duration > 0 && state.durationExact && state.duration - state.position < lead && state.status == null
     val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
     val offerSkip = inIntro && !offerNext
     val offerAlt = state.stallAlt != null && state.error == null
@@ -555,10 +563,12 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 touched++
                 if (menu != null) return false
                 val side = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-                if (side != 0 && (!visible && !offer || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
-                if (visible || offer) return false
+                // Der Knopf „Nächste Folge“ / „Intro überspringen“ hält den Fokus, sperrt die Bedienung aber nicht:
+                // Links/Rechts spulen, Hoch/Runter öffnen die Leiste (dann ist der Knopf weg); nur Mitte/OK löst den Knopf aus.
+                if (side != 0 && (!visible || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
+                if (visible) return false
                 when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { state.toggle(); show(play) }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (offer) return false; state.toggle(); show(play) }
                     Key.DirectionUp, Key.DirectionDown -> show(play)
                     else -> return false
                 }

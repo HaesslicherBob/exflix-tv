@@ -28,6 +28,7 @@ sealed interface Screen {
     data object History : Screen
     data object Watchlist : Screen
     data object Wishes : Screen
+    data object HomeLayout : Screen
     data object Live : Screen
     /** [catchupStart]: Beginn einer Sendung aus dem Archiv (Unix-Sekunden), sonst live. */
     data class LivePlayer(val id: String, val catchupStart: Double? = null) : Screen
@@ -79,6 +80,7 @@ class App(context: Context) {
     var liveOrder: List<String> = emptyList()
 
     init {
+        com.haesslicherbob.exflix.ui.Design.look = com.haesslicherbob.exflix.ui.Design.parse(prefs.getString("design", null))
         profile = prefs.getString("profile", null)?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }
         profile?.let { api.profileId = it.id }
         stack += Entry(if (!prefs.contains("server")) Screen.Server else if (!paired) Screen.Device else if (profile == null) Screen.Profiles else Screen.Home)
@@ -88,6 +90,13 @@ class App(context: Context) {
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.Call.Factory { request -> api.http.newCall(request) } }))
             }.build()
         }
+    }
+
+    /** Nächstes Design wählen und merken. */
+    fun nextDesign() {
+        val next = com.haesslicherbob.exflix.ui.Design.next
+        com.haesslicherbob.exflix.ui.Design.look = next
+        prefs.edit { putString("design", next.id) }
     }
 
     /** Der Server kennt dieses Gerät nicht (mehr): Schlüssel vergessen, neuen Code anfordern. */

@@ -1,6 +1,7 @@
 package com.haesslicherbob.exflix.ui
 
 import androidx.activity.compose.BackHandler
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -149,6 +151,8 @@ fun LibraryScreen(kind: String, genre: String?) {
         val scope = rememberCoroutineScope()
         var drawer by remember { mutableStateOf<String?>(null) } // "sort", "filter"
         var surprise by remember { mutableStateOf(false) }
+        val context = LocalContext.current
+        var toastText by remember { mutableStateOf("") }
         InitialFocus("sort")
         LaunchedEffect(state.query) { if (state.loaded != state.query) state.load(true) }
         LaunchedEffect(grid) {
@@ -165,6 +169,14 @@ fun LibraryScreen(kind: String, genre: String?) {
                     TvButton("${state.sort.label} ${if (state.order == "asc") "↑" else "↓"}", Modifier.remembered("sort"), R.drawable.ic_sort) { drawer = "sort" }
                     TvButton(if (state.count > 0) "Filter (${state.count})" else "Filter", Modifier.remembered("filter"), R.drawable.ic_filter) { drawer = "filter" }
                     TvButton("Überrasch mich", Modifier.remembered("surprise"), R.drawable.ic_dice) { surprise = true }
+                    if (state.count > 0) TvButton("Als Zeile speichern", Modifier.remembered("saverow"), R.drawable.ic_bookmark) {
+                        scope.launch {
+                            val name = "${state.options.title}: ${state.filters.values.flatten().joinToString(", ") { it.label }}".take(40)
+                            val ok = try { app.api.homeFilterAdd(name, kind, state.filterQuery().map { it.second.orEmpty() }, state.sort.id); true } catch (e: ApiError) { toastText = e.message ?: "Das hat nicht geklappt"; false }
+                            if (ok) toastText = "Gespeichert: „$name“ erscheint auf der Startseite"
+                            Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+                        }
+                    }
                     if (state.count > 0 || state.letter != null) TvButton("Zurücksetzen", Modifier.remembered("reset"), R.drawable.ic_close) {
                         entry.focusKey = "filter"; entry.restoreFocus = true
                         scope.launch { state.reset() }
@@ -175,13 +187,13 @@ fun LibraryScreen(kind: String, genre: String?) {
                 Row(Modifier.fillMaxWidth().focusRestorer().focusGroup(), Arrangement.SpaceBetween) {
                     for (l in state.options.letters) Surface({ state.letter = l.takeIf { it != state.letter }; state.query++ },
                         Modifier.size(2.7.u).remembered("letter:$l"), shape = ClickableSurfaceDefaults.shape(Corner),
-                        colors = ClickableSurfaceDefaults.colors(if (l == state.letter) Accent else Color.Transparent, if (l == state.letter) TextColor else Muted, Color.White, Color(0xFF111111)),
+                        colors = ClickableSurfaceDefaults.colors(if (l == state.letter) Accent else Color.Transparent, if (l == state.letter) OnAccent else Muted, Color.White, Color(0xFF111111)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) { Label(l, Modifier.align(Alignment.Center), weight = FontWeight.SemiBold) }
                 }
             }
             state.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 2.u)) } }
             itemsIndexed(state.cards, { _, c -> c.id }) { _, c ->
-                CardView(c, Modifier.remembered("card:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                CardView(c, Modifier.remembered("card:${c.id}"), width = 10.8.u, poster = true) { app.go(c.screen()) }
             }
         }
         if (surprise) SurpriseDialog(kind, state) { surprise = false; entry.focusKey = "surprise"; entry.restoreFocus = true }
@@ -208,7 +220,7 @@ private fun SurpriseDialog(kind: String, state: LibraryState, close: () -> Unit)
     }
     LaunchedEffect(card, error) { if (card != null || error != null) focusSoon(focus) }
     Dialog(close) {
-        Column(Modifier.width(60.u).background(Color(0xFF18181B), RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(1.u)) {
+        Column(Modifier.width(60.u).background(Panel, RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(1.u)) {
             Heading("Überrasch mich", size = 2.2f)
             val c = card
             if (c != null) {
@@ -222,7 +234,7 @@ private fun SurpriseDialog(kind: String, state: LibraryState, close: () -> Unit)
                 }
                 Row(Modifier.padding(top = .6.u).focusGroup(), Arrangement.spacedBy(1.u)) {
                     TvButton(c.playLabel, Modifier.focusRequester(focus), R.drawable.ic_play, primary = true) { close(); app.go(Screen.Player(c.id, false, null)) }
-                    TvButton("Mehr Infos", icon = R.drawable.ic_info) { close(); app.go(Screen.Title(c.id)) }
+                    TvButton("Mehr Infos", icon = R.drawable.ic_info) { close(); app.go(c.screen()) }
                     TvButton("Nochmal", icon = R.drawable.ic_dice) { round++ }
                 }
             } else if (error != null) {
@@ -243,7 +255,7 @@ private fun Drawer(state: LibraryState, kind: String, which: String, close: () -
     val filter = open?.let { o -> state.options.filters.find { it.id == o.id } ?: o }
     BackHandler { if (filter != null) { last = filter.id; open = null } else close() }
     Box(Modifier.fillMaxSize().background(Color(0x8C000000))) {
-        Column(Modifier.align(Alignment.CenterEnd).width(36.u).fillMaxHeight().background(Color(0xFF18181B)).padding(2.u, 2.4.u)
+        Column(Modifier.align(Alignment.CenterEnd).width(36.u).fillMaxHeight().background(Panel).padding(2.u, 2.4.u)
             .focusProperties { onExit = { cancelFocusChange() } }.focusGroup(), Arrangement.spacedBy(1.u)) {
             if (which == "sort") {
                 Heading("Sortieren", size = 2.2f)

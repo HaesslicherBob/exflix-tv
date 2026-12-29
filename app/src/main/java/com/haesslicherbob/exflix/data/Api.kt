@@ -119,8 +119,17 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     fun liveStream(id: String): String = base.newBuilder().addPathSegments("api/v1/live/$id/stream").addQueryParameter("profile_id", profileId).build().toString()
     /** Fehlende Staffeln und Folgen einer Serie gegenüber TMDB (nur mit Medienlotse; sonst leer). */
     suspend fun missing(id: String): Missing = get("series/$id/missing")
+    /** Fehlende Teile der Filmreihe dieses Films (leer ohne Reihe oder ohne Medienlotse). */
+    suspend fun collection(id: String): Collection = get("movies/$id/collection")
+    /** Wünscht ein Teil der Reihe über die normale Wunschliste. */
+    suspend fun wishPart(p: CollectionPart): WishList = send("POST", "wishes", WishRequest(profileId, "movie", p.tmdbId, p.title, p.year, p.imagePath))
     /** Wünscht eine fehlende Folge ([episode]) oder ganze Staffel (null); der Administrator entscheidet. */
     suspend fun missingWish(id: String, season: Int, episode: Int?): Missing = send("POST", "series/$id/missing/wish", MissingWishRequest(profileId, season, episode))
+    suspend fun homeLayout(): HomeLayout = get("home/layout")
+    suspend fun homeLayoutSet(hidden: List<String>): HomeLayout = send("PUT", "home/layout", HomeLayoutRequest(profileId, hidden))
+    /** Speichert die gewählten Filter einer Bibliothek als eigene Zeile der Startseite. */
+    suspend fun homeFilterAdd(name: String, kind: String, filters: List<String>, sort: String): HomeLayout = send("POST", "home/filters", SavedFilterRequest(profileId, name, kind, filters, sort))
+    suspend fun homeFilterDelete(id: String): HomeLayout = send("DELETE", "home/filters/$id?profile_id=$profileId", Empty())
     suspend fun wishes(): WishList = get("wishes")
     suspend fun wishSearch(text: String): WishSearch = get("wishes/search", "q" to text)
     suspend fun wishAdd(hit: WishHit): WishList = send("POST", "wishes", WishRequest(profileId, hit.kind, hit.tmdbId, hit.title, hit.year, hit.imagePath))

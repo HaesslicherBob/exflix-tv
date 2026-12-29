@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +72,10 @@ fun DetailScreen(id: String, episode: String? = null) {
     val state = loaded("item") { app.api.item(id, episode) }
     Content(state) { d ->
         InitialFocus(if (d.playItemId != null) "play" else "favorite")
-        var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId.orEmpty()) } as MutableState<String>
+        // Extras (Staffel 0) stehen als eigene Zeile unter den Folgen, nicht im Umschalter (nur wenn es auch echte Staffeln gibt).
+        val extras = if (d.seasons.size > 1) d.seasons.firstOrNull { it.number == 0 } else null
+        val seasons = if (extras != null) d.seasons.filter { it != extras } else d.seasons
+        var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId?.takeIf { id -> seasons.any { it.id == id } } ?: seasons.firstOrNull()?.id.orEmpty()) } as MutableState<String>
         val similar = loaded("similar") { app.api.similar(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop(d.images.backdrop)
@@ -82,22 +88,24 @@ fun DetailScreen(id: String, episode: String? = null) {
             } }
             CompositionLocalProvider(LocalBringIntoViewSpec provides spec) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 4.u)) {
                 item("top") { Box(Modifier.onFocusChanged { top = it.hasFocus }) { Top(d) { state.value = it } } }
-                if (d.seasons.isNotEmpty()) {
+                if (seasons.isNotEmpty()) {
                     item("seasons") {
                         CardRow("seasons", null, SafeX, .9.u) {
-                            items(d.seasons, { it.id }) { s ->
+                            items(seasons, { it.id }) { s ->
                                 TvButton(s.title, Modifier.remembered("season:${s.id}"), if (s.played) R.drawable.ic_check else null, selected = s.id == season, small = true) { season = s.id }
                             }
                         }
                     }
                     if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season, episode) }
-                    item("missing") { MissingRows(d.id, d.seasons.firstOrNull { it.id == season }?.number) }
+                    item("missing") { MissingRows(d.id, seasons.firstOrNull { it.id == season }?.number) }
+                    if (extras != null) item("extras") { ExtrasRow(d.id, extras.id) }
                 }
+                if (d.type == "movie") item("collection") { CollectionRow(d.id) }
                 if (d.cast.isNotEmpty()) item("cast") {
                     CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) { app.go(Screen.Person(it.id)) } } }
                 }
                 similar.value?.items?.takeIf { it.isNotEmpty() }?.let { list ->
-                    item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(Screen.Title(it.id)) } }
+                    item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(it.screen()) } }
                 }
             } }
         }
@@ -146,7 +154,8 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
         val preset = d.versions.find { it.selected }?.id
         val pick = chosen?.takeIf { it != preset }
         var downloadHint by remember { mutableStateOf<String?>(null) }
-        Row(Modifier.padding(top = 1.4.u).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
+        // Scrollbar: mit vielen Knöpfen (Fortsetzen, Herunterladen, Trailer, Liste, …) wurden die hinteren sonst abgeschnitten und waren nicht erreichbar.
+        Row(Modifier.padding(top = 1.4.u).fillMaxWidth().horizontalScroll(rememberScrollState()).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
             d.playItemId?.let { play ->
                 TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false, pick)) }
                 if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }
@@ -236,7 +245,7 @@ private fun ProviderDialog(itemId: String, close: (started: Boolean) -> Unit) {
     }
     LaunchedEffect(list, error) { if (list != null || error != null) focusSoon(focus) }
     androidx.compose.ui.window.Dialog({ close(false) }) {
-        Column(Modifier.width(52.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+        Column(Modifier.width(52.u).background(Panel, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
             Heading("Herunterladen von …", size = 2f, lines = 2)
             val providers = list
             if (error != null) Label(error!!, color = TextColor, lines = 3)
@@ -291,6 +300,19 @@ private fun EpisodeRow(series: String, season: String, episode: String?) {
     }
 }
 
+/** Extras (Staffel 0) als eigene Zeile unter den Folgen; leer, wenn es keine gibt. */
+@Composable
+private fun ExtrasRow(series: String, season: String) {
+    val app = LocalApp.current
+    val state = loaded("extras:$season") { app.api.episodes(series, season) }
+    val list = state.value?.items?.takeIf { it.isNotEmpty() } ?: return
+    CardRow("extras:$season", "Extras (${list.size})", SafeX) {
+        itemsIndexed(list, { _, e -> e.id }) { _, e ->
+            CardView(e, Modifier.remembered("extra:${e.id}"), width = 18.u, text = true) { app.go(Screen.Player(e.id, false)) }
+        }
+    }
+}
+
 @Composable
 private fun PersonView(p: Person, onClick: () -> Unit) {
     Column(Modifier.width(9.u), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -318,7 +340,7 @@ private fun RecommendDialog(itemId: String, name: String, close: () -> Unit) {
     }
     LaunchedEffect(others, error) { if (others != null || error != null) focusSoon(focus) }
     androidx.compose.ui.window.Dialog(close) {
-        Column(Modifier.width(44.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+        Column(Modifier.width(44.u).background(Panel, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
             Heading("„$name“ empfehlen an …", size = 2f, lines = 2)
             val list = others
             if (error != null) Label(error!!, color = TextColor, lines = 3)

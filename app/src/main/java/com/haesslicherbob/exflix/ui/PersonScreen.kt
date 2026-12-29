@@ -43,7 +43,7 @@ fun PersonScreen(id: String) {
             }
             item("title", { GridItemSpan(maxLineSpan) }) { Heading(d.message ?: "Titel in deiner Bibliothek (${d.items.size})", size = 1.7f) }
             items(d.items, { it.id }) { c ->
-                CardView(c, Modifier.remembered("person:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                CardView(c, Modifier.remembered("person:${c.id}"), width = 10.8.u, poster = true) { app.go(c.screen()) }
             }
         }
     }

@@ -24,6 +24,7 @@ import com.haesslicherbob.exflix.ui.DetailScreen
 import com.haesslicherbob.exflix.ui.DeviceScreen
 import com.haesslicherbob.exflix.ui.FavoritesScreen
 import com.haesslicherbob.exflix.ui.HistoryScreen
+import com.haesslicherbob.exflix.ui.HomeLayoutScreen
 import com.haesslicherbob.exflix.ui.PinScreen
 import com.haesslicherbob.exflix.ui.LiveScreen
 import com.haesslicherbob.exflix.ui.LivePlayerScreen
@@ -97,6 +98,7 @@ private fun Current(app: App) {
                 Screen.History -> MenuFrame(s) { HistoryScreen() }
                 Screen.Watchlist -> MenuFrame(s) { FavoritesScreen(watchlist = true) }
                 Screen.Wishes -> MenuFrame(s) { WishesScreen() }
+                Screen.HomeLayout -> MenuFrame(s) { HomeLayoutScreen() }
                 Screen.Live -> MenuFrame(s) { LiveScreen() }
                 is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)
                 Screen.Search -> MenuFrame(s) { SearchScreen() }

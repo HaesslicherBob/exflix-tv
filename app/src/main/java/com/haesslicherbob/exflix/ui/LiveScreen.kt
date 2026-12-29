@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -216,6 +218,7 @@ fun LiveScreen() {
         Column(Modifier.fillMaxSize().padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
+                all.slots?.let { sl -> Label("Anbieter: ${sl.text}", Modifier.padding(start = .6.u), 1.2f, color = if (sl.free > 0) Muted else Color(0xFFF5B942)) }
             }
             if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
                 items(listOf<String?>(null, FAVORITES) + all.categories, { it ?: "" }) { c ->
@@ -344,6 +347,10 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     var status by remember { mutableStateOf<String?>("Sender wird geöffnet …") }
     var label by remember { mutableStateOf(true) }
     var retry by remember { mutableStateOf(0) }
+    var errors by remember { mutableStateOf(0) }
+    var gaveUp by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
+    var parked by remember { mutableStateOf(false) }
     var streams by remember { mutableStateOf<LiveStreams?>(null) }
     var picker by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(0) }
@@ -361,9 +368,10 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     DisposableEffect(Unit) { onDispose { player.release() } }   // schließt die Verbindung, der Anbieterplatz wird frei
     DisposableEffect(player) {
         val l = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) status = null else if (state == Player.STATE_BUFFERING && status == null) status = "" }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { status = null; errors = 0 } else if (state == Player.STATE_BUFFERING && status == null) status = "" }
             override fun onPlayerError(e: PlaybackException) {
                 if (catchupStart != null) { status = "Die Sendung ist im Archiv gerade nicht abrufbar."; return }   // kein Dauerversuch gegen den Anbieter
+                if (++errors > LIVE_RETRY_MAX) { gaveUp = true; status = "Der Sender liefert kein Bild. OK: erneut versuchen, Zurück: beenden."; return }   // nicht endlos beim Anbieter anfragen
                 status = "Der Sender liefert gerade kein Bild."; retry++
             }
         }
@@ -371,11 +379,16 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
         onDispose { player.removeListener(l) }
     }
     LaunchedEffect(retry) {
-        if (retry > 0) { delay(4_000); status = "Sender wird neu geöffnet …" }
+        // Beim ersten Öffnen kurz warten: Wer schnell durchzappt, öffnet so nicht jeden Sender beim Anbieter.
+        if (retry == 0 || quick) delay(350) else { delay(liveRetryDelayMs(errors)); status = "Sender wird neu geöffnet …" }
+        quick = false
         player.setMediaItem(MediaItem.Builder().setUri(if (catchupStart != null) app.api.liveCatchup(id, catchupStart) else app.api.liveStream(id)).setMimeType(MimeTypes.VIDEO_MP2T).build())
         player.playWhenReady = true
         player.prepare()
     }
+    // Im Hintergrund (Home, Standby) läuft kein Strom weiter: Verbindung zum Anbieter zu, bei der Rückkehr neu öffnen.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.stop(); parked = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (parked) { parked = false; errors = 0; gaveUp = false; status = "Sender wird geöffnet …"; quick = true; retry++ } }
     LaunchedEffect(id, reload) { if (catchupStart == null) streams = runCatching { app.api.liveStreams(id) }.getOrNull() }
     var archiveTitle by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(id, catchupStart) {
@@ -437,6 +450,7 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
         if (digit != null && catchupStart == null) { digits = (digits + digit).takeLast(4); return@onPreviewKeyEvent true }
         when (it.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (gaveUp) { gaveUp = false; errors = 0; status = "Sender wird geöffnet …"; quick = true; retry++; return@onPreviewKeyEvent true }
                 if (digits.isNotEmpty()) { val n = digits.toInt(); digits = ""; channelByNumber(app.live?.channels.orEmpty(), n)?.takeIf { c -> c.id != id }?.let { c -> app.replace(Screen.LivePlayer(c.id)) }; return@onPreviewKeyEvent true }
                 label = true
                 if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }

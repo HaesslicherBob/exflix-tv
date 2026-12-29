@@ -42,6 +42,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
@@ -275,8 +278,13 @@ fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, p
 }
 
 @Composable
-fun Progress(share: Float, modifier: Modifier = Modifier) {
+fun Progress(share: Float, modifier: Modifier = Modifier, buffered: List<List<Double>> = emptyList()) {
     Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x59FFFFFF))) {
+        // Pufferstand: helle Streifen hinter dem Fortschritt.
+        Canvas(Modifier.fillMaxSize()) {
+            for (p in buffered) if (p.size >= 2 && p[1] > p[0])
+                drawRect(Color(0x99FFFFFF), Offset((p[0].coerceIn(0.0, 1.0) * size.width).toFloat(), 0f), Size(((p[1].coerceIn(0.0, 1.0) - p[0].coerceIn(0.0, 1.0)) * size.width).toFloat(), size.height))
+        }
         Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f)).background(Accent))
     }
 }

@@ -135,6 +135,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     var bufferAheadMs by mutableStateOf(0L)
     /** Grund für langsames Laden oder Stocken vom Medienlotsen (Tempo, Anbieterwechsel, Ausfall); nur beim Laden und Stocken erfragt. */
     var loadHint by mutableStateOf<PlayHint?>(null)
+    var bufferParts by mutableStateOf<List<List<Double>>>(emptyList())   // Pufferstand für die Leiste
     private var versions: List<com.haesslicherbob.exflix.data.Version> = emptyList()
     private val tried = mutableSetOf<String>()
     private var patience = 0
@@ -270,12 +271,14 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 }
             }
         })
-        // Beim Laden und Stocken alle 2,5 s fragen, was los ist; sonst Ruhe und kein alter Hinweis.
-        scope.launch { while (isActive) {
+        // Beim Laden und Stocken alle 2,5 s fragen, was los ist; sonst nur alle 10 s für den Pufferstand in der Leiste.
+        scope.launch { var tick = 0; while (isActive) {
             val i = info
-            if (i != null && error == null && (!started || stallTicks > 0)) {
-                loadHint = runCatching { app.api.playbackHint(i.itemId, i.versions.find { it.selected }?.id) }.getOrNull()
-                    ?.takeIf { hintLine(it) != null }
+            val busy = !started || stallTicks > 0
+            if (i != null && error == null && (busy || tick++ % 4 == 0)) {
+                val h = runCatching { app.api.playbackHint(i.itemId, i.versions.find { it.selected }?.id) }.getOrNull()
+                if (h != null) bufferParts = h.buffered
+                if (busy) loadHint = h?.takeIf { hintLine(it) != null }
             } else if (started && stallTicks == 0) loadHint = null
             delay(2_500)
         } }
@@ -642,7 +645,9 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 if (visible) return false
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (offer) return false; state.toggle(); show(play) }
-                    Key.DirectionUp, Key.DirectionDown -> show(play)
+                    Key.DirectionUp, Key.DirectionDown ->
+                        if (evening && info != null && !offer) menu = if (event.key == Key.DirectionDown) "quick" else "next"   // Abendlicht: Auswahl direkt im Bild
+                        else show(play)
                     else -> return false
                 }
             }
@@ -794,7 +799,7 @@ private fun BoxScope.Controls(state: PlayerState, play: FocusRequester, bar: Foc
             .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> change.consume(); state.scrubTo(change.position.x / barWidth) } }
             .focusRequester(bar).onFocusChanged { focused = it.isFocused; onBar(it.isFocused); if (it.isFocused) name = "" }
             .focusable().semantics { contentDescription = "Position" }, Alignment.Center) {
-            Progress(share, Modifier.height(if (focused) 8.dp else 5.dp))
+            Progress(share, Modifier.height(if (focused) 8.dp else 5.dp), state.bufferParts)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Label(clock(state.position), color = TextColor)
@@ -823,6 +828,7 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     if (kind == "settings") return SettingsMenu(state, focus)
+    if (kind == "quick" || kind == "next") return EveningShelf(state, kind, close)
     val entries: List<Triple<String, Boolean, (() -> Unit)?>> = if (kind == "version") {
         listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.note?.let { "${v.label} – $it" } ?: v.label, v.selected) { if (v.available) state.chooseVersion(v.id) else Toast.makeText(context, v.note, Toast.LENGTH_LONG).show() } }
     } else listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Ton", false, null)) +

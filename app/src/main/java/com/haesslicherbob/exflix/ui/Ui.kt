@@ -42,6 +42,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +102,7 @@ object Design {
     /** Meldet die eigene Bedienung eines Designs an; ohne Anmeldung gilt der klassische Aufbau. */
     fun register(look: Look, skin: Skin) { skins[look] = skin }
     val skin: Skin get() = skins[look] ?: ClassicSkin
+    init { register(Look.Abendlicht, EveningSkin) }
 }
 val evening: Boolean get() = Design.look == Look.Abendlicht
 val compass: Boolean get() = Design.look == Look.Kompass
@@ -120,7 +124,7 @@ val Pill: RoundedCornerShape get() = RoundedCornerShape(if (soft) 40.dp else 5.d
 val Corner: RoundedCornerShape get() = RoundedCornerShape(if (soft) 16.dp else 5.dp)
 val SafeX = 4.8.u
 /** Linker Rand auf Bildschirmen mit Seitenmenü. */
-val MenuX = 8.4.u
+val MenuX: Dp get() = if (evening) SafeX else 8.4.u
 val CardWidth = 13.6.u
 
 @Composable
@@ -257,18 +261,22 @@ fun Picture(path: String?, width: Int, fallback: String, modifier: Modifier = Mo
 /** Karte mit Bild, Balken und Marke. `poster`: Hochformat mit Angaben statt Untertitel. `text`: Beschreibung (Folgen). */
 @Composable
 fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, poster: Boolean = false, text: Boolean = false,
-             onFocus: (() -> Unit)? = null, onClick: () -> Unit) {
+             onFocus: (() -> Unit)? = null, expand: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Column(Modifier.width(width)) {
+    // Abendlicht: die fokussierte Karte weitet sich und zeigt die Beschreibung (Vorschau in der Reihe).
+    val shown by androidx.compose.animation.core.animateDpAsState(if (expand && focused) width * 2 + 1.1.u else width, label = "Vorschau")
+    Column(Modifier.width(shown)) {
         Surface(onClick, modifier.fillMaxWidth().height(if (poster) width * 1.5f else width * .5625f)
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus?.invoke() }.semantics { contentDescription = card.title },
+            onLongClick = onLongClick,
             shape = ClickableSurfaceDefaults.shape(Corner),
             colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, SurfaceColor, TextColor),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = if (expand) 1f else 1.06f),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Corner))) {
             Picture(if (poster) card.images.poster ?: card.images.card else card.images.card, if (poster) 260 else 400, card.title, Modifier.fillMaxSize())
             val badge = card.badge ?: "Gesehen".takeIf { card.played && card.progress == null }
             if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(if (soft) CircleShape else RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1.2f, if (soft) Accent else null)
+            if (expand && focused && card.overview != null) Label(card.overview, Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(1.u, .6.u, 1.u, 1.4.u).fillMaxWidth(), 1.2f, lines = 2)
             if ((card.progress ?: 0f) > 0f) Progress(card.progress!!, Modifier.align(Alignment.BottomCenter).padding(.6.u))
         }
         Spacer(Modifier.height(.7.u))
@@ -279,8 +287,13 @@ fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, p
 }
 
 @Composable
-fun Progress(share: Float, modifier: Modifier = Modifier) {
+fun Progress(share: Float, modifier: Modifier = Modifier, buffered: List<List<Double>> = emptyList()) {
     Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x59FFFFFF))) {
+        // Pufferstand: helle Streifen hinter dem Fortschritt.
+        Canvas(Modifier.fillMaxSize()) {
+            for (p in buffered) if (p.size >= 2 && p[1] > p[0])
+                drawRect(Color(0x99FFFFFF), Offset((p[0].coerceIn(0.0, 1.0) * size.width).toFloat(), 0f), Size(((p[1].coerceIn(0.0, 1.0) - p[0].coerceIn(0.0, 1.0)) * size.width).toFloat(), size.height))
+        }
         Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f)).background(Accent))
     }
 }
@@ -299,10 +312,10 @@ fun CardRow(id: String, title: String?, left: Dp = MenuX, gap: Dp = 1.1.u, conte
 }
 
 @Composable
-fun TitleRow(id: String, title: String, cards: List<Card>, left: Dp = MenuX, onFocus: ((Card) -> Unit)? = null, onClick: (Card) -> Unit) =
+fun TitleRow(id: String, title: String, cards: List<Card>, left: Dp = MenuX, onFocus: ((Card) -> Unit)? = null, onLongClick: ((Card) -> Unit)? = null, onClick: (Card) -> Unit) =
     CardRow(id, title, left) {
         itemsIndexed(cards, { n, c -> "$n:${c.id}" }) { _, c ->
-            CardView(c, Modifier.remembered("$id:${c.id}"), width = if (evening && id == "weiterschauen") 19.u else CardWidth, onFocus = onFocus?.let { { it(c) } }) { onClick(c) }
+            CardView(c, Modifier.remembered("$id:${c.id}"), width = if (evening && id == "weiterschauen") 19.u else CardWidth, onFocus = onFocus?.let { { it(c) } }, expand = evening, onLongClick = if (evening) onLongClick?.let { { it(c) } } else null) { onClick(c) }
         }
     }
 

@@ -219,11 +219,11 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
             }
         }
         Spacer(Modifier.height(1.6.u))
-        Row(Modifier, Arrangement.spacedBy(2.u), Alignment.Top) {
+        Row(Modifier, Arrangement.spacedBy(1.5.u), Alignment.Top) {
             st.picks.forEachIndexed { i, x ->
                 val c = x.card
                 val big = i == 0
-                val w: Dp = if (big) 38.u else 23.u
+                val w: Dp = if (big) 31.u else 24.u
                 Column(Modifier.width(w).clip(RoundedCornerShape(2.u)).background(SurfaceColor).padding(1.u)) {
                     Picture(c.images.card, 640, c.title, Modifier.fillMaxWidth().height(if (big) 19.u else 11.5.u).clip(Corner))
                     Spacer(Modifier.height(.7.u))

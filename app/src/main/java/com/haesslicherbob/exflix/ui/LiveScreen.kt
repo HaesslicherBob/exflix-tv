@@ -171,7 +171,6 @@ fun LiveScreen() {
     var category by entry.keep("category") { mutableStateOf<String?>(null) } as MutableState<String?>
     val data = loaded("live") { app.api.live().also { app.live = it } }
     var fresh by remember { mutableStateOf<LiveList?>(null) }
-    InitialFocus("input", data.value != null)
     Content(data) { first ->
         val all = fresh ?: first
         val skew = remember(first) { first.time?.let { it * 1000 - System.currentTimeMillis() } ?: 0.0 }
@@ -183,6 +182,9 @@ fun LiveScreen() {
             if (all.channels.any { it.now != null && it.now.stop <= now }) runCatching { app.api.live() }.onSuccess { fresh = it; app.live = it }
         }
         val shown = filterChannels(all, category, text)
+        // Beim Öffnen steht die Auswahl auf dem ersten Sender, nicht im Suchfeld (sonst geht gleich die Tastatur auf).
+        InitialFocus(shown.firstOrNull()?.let { "ch:${it.id}" } ?: "cat:", true)
+        val categoryRow = remember { FocusRequester() }
         var selected by remember { mutableStateOf<String?>(null) }
         val channel = shown.find { it.id == selected } ?: shown.firstOrNull()
         val cache = remember { mutableMapOf<String, Pair<Long, LiveEpg>>() }
@@ -220,7 +222,7 @@ fun LiveScreen() {
                 TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
                 all.slots?.let { sl -> Label("Anbieter: ${sl.text}", Modifier.padding(start = .6.u), 1.2f, color = if (sl.free > 0) Muted else Color(0xFFF5B942)) }
             }
-            if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+            if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusRequester(categoryRow).focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
                 items(listOf<String?>(null, FAVORITES) + all.categories, { it ?: "" }) { c ->
                     TvButton(c ?: "Alle", Modifier.remembered("cat:${c ?: ""}"), small = true, selected = c == category) { category = c }
                 }
@@ -228,22 +230,23 @@ fun LiveScreen() {
             if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else if (category == FAVORITES) "Noch keine Favoriten: OK lange drücken auf einem Sender." else "Kein Sender passt.", color = Muted)
             Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.4.u)) {
                 LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer(), entry.keep("list") { LazyListState() }, verticalArrangement = Arrangement.spacedBy(.5.u)) {
-                    items(shown, { it.id }) { c ->
+                    itemsIndexed(shown, { _, c -> c.id }) { i, c ->
                         Surface({ app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(c.id)) },
-                            Modifier.fillMaxWidth().height(7.4.u).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
+                            // Hoch vom ersten Sender führt zu den Kategorien (nicht zur Suche).
+                            Modifier.fillMaxWidth().height(5.2.u).then(if (i == 0 && (all.categories.isNotEmpty() || all.channels.any { it.favorite })) Modifier.focusProperties { up = categoryRow } else Modifier).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
                             onLongClick = { toggleFavorite(c) },
                             shape = ClickableSurfaceDefaults.shape(Corner),
                             colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
-                            Row(Modifier.fillMaxSize().padding(.8.u, .6.u), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxSize().padding(.8.u, .3.u), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                                 Box(Modifier.width(5.6.u).fillMaxHeight(), Alignment.Center) {
                                     if (c.logo != null) AsyncImage(app.api.url(c.logo), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                     else Label(c.number?.toString().orEmpty(), size = 2f, color = Muted)
                                 }
                                 Column(Modifier.weight(1f), Arrangement.Center) {
-                                    Label((if (c.favorite) "★ " else "") + c.name, Modifier.fillMaxWidth(), 1.5f, weight = FontWeight.SemiBold)
-                                    Label(c.now?.title.orEmpty(), Modifier.fillMaxWidth(), 1.3f, color = LocalContentColor.current.copy(alpha = .75f))
-                                    if (c.now != null) Box(Modifier.padding(top = .4.u).fillMaxWidth().height(.3.u).background(Color(0x66808088))) {
+                                    Label((if (c.favorite) "★ " else "") + c.name, Modifier.fillMaxWidth(), 1.4f, weight = FontWeight.SemiBold)
+                                    Label(c.now?.title.orEmpty(), Modifier.fillMaxWidth(), 1.2f, color = LocalContentColor.current.copy(alpha = .75f))
+                                    if (c.now != null) Box(Modifier.padding(top = .3.u).fillMaxWidth().height(.3.u).background(Color(0x66808088))) {
                                         Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(c.now, now)).background(Accent))
                                     }
                                 }
@@ -357,6 +360,16 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
     var reload by remember { mutableStateOf(0) }
     var waitSec by remember { mutableStateOf(0) }
     var digits by remember { mutableStateOf("") }
+    // Senderleiste (OK) und Sendungsinfo (Info-Taste) liegen über dem weiterlaufenden Bild; es wird kein zweiter Strom geöffnet.
+    var bar by remember { mutableStateOf(false) }
+    var barIndex by remember { mutableStateOf(0) }
+    var liveList by remember { mutableStateOf(app.live) }
+    var info by remember { mutableStateOf(false) }
+    var infoIndex by remember { mutableStateOf(0) }
+    var infoShows by remember { mutableStateOf<List<LiveShow>>(emptyList()) }
+    var skew by remember { mutableStateOf(0.0) }
+    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    val nowSec = (tick + skew) / 1000
     val scope = rememberCoroutineScope()
     val channel = app.live?.channels?.find { it.id == id }
     val player = remember {
@@ -415,9 +428,30 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
         if (target != null && target.id != id) { label = true; app.replace(Screen.LivePlayer(target.id)) }
     }
     LaunchedEffect(Unit) { root.requestFocus() }
+    LaunchedEffect(bar, info) { while (bar || info) { tick = System.currentTimeMillis(); delay(15_000) } }
+    // Beim Öffnen der Leiste kommt die aktuelle Senderliste (laufende Sendung, Fortschritt) frisch vom Server.
+    LaunchedEffect(bar) {
+        if (!bar) return@LaunchedEffect
+        runCatching { app.api.live() }.onSuccess { app.live = it; liveList = it; it.time?.let { t -> skew = t * 1000 - System.currentTimeMillis() } }
+    }
+    LaunchedEffect(bar, barIndex) { if (bar) { delay(8_000); bar = false } }
+    LaunchedEffect(info, infoIndex) { if (info) { delay(20_000); info = false } }
+    LaunchedEffect(info) {
+        if (!info) return@LaunchedEffect
+        runCatching { app.api.liveEpg(id) }.onSuccess { e ->
+            e.time?.let { t -> skew = t * 1000 - System.currentTimeMillis() }
+            infoShows = e.programmes
+            val n = (System.currentTimeMillis() + skew) / 1000
+            infoIndex = Math.max(0, e.programmes.indexOfFirst { isRunning(it, n) })
+        }
+    }
     LaunchedEffect(label) { if (label) { delay(4_000); label = false } }
-    BackHandler { app.back() }
+    BackHandler { if (info) info = false else if (bar) bar = false else app.back() }
 
+    fun openBar() {
+        val order = app.liveOrder
+        barIndex = Math.max(0, order.indexOf(id)); bar = true; info = false; label = false
+    }
     fun zap(step: Int) {
         label = true
         zapTarget(app.liveOrder, id, step)?.let { app.replace(Screen.LivePlayer(it)) }
@@ -435,7 +469,7 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent {
-        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) { if (picker) picker = false else app.back() }; return@onPreviewKeyEvent true }
+        if (it.key == Key.Back) { if (it.type == KeyEventType.KeyUp) { if (picker) picker = false else if (info) info = false else if (bar) bar = false else app.back() }; return@onPreviewKeyEvent true }
         if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         if (picker) {
             when (it.key) {
@@ -446,25 +480,49 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             }
             return@onPreviewKeyEvent true
         }
+        val barItems = app.liveOrder.size + if (choices.size > 1) 1 else 0
+        if (bar && catchupStart == null) when (it.key) {
+            Key.DirectionLeft -> { barIndex = Math.max(0, barIndex - 1); return@onPreviewKeyEvent true }
+            Key.DirectionRight -> { barIndex = Math.min(barItems - 1, barIndex + 1); return@onPreviewKeyEvent true }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                bar = false
+                val target = app.liveOrder.getOrNull(barIndex)
+                if (target == null) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
+                else if (target != id) { label = true; app.replace(Screen.LivePlayer(target)) }
+                return@onPreviewKeyEvent true
+            }
+            else -> {}
+        }
+        if (info) when (it.key) {
+            Key.DirectionLeft -> { infoIndex = Math.max(0, infoIndex - 1); return@onPreviewKeyEvent true }
+            Key.DirectionRight -> { infoIndex = Math.min(infoShows.size - 1, infoIndex + 1); return@onPreviewKeyEvent true }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { info = false; return@onPreviewKeyEvent true }
+            else -> {}
+        }
+        if (it.key == Key.Info) { info = !info; if (info) bar = false; label = false; return@onPreviewKeyEvent true }
+        if (it.key == Key.Menu && choices.size > 1) { bar = false; info = false; pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true; return@onPreviewKeyEvent true }
         val digit = digitOf(it.key)
         if (digit != null && catchupStart == null) { digits = (digits + digit).takeLast(4); return@onPreviewKeyEvent true }
         when (it.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 if (gaveUp) { gaveUp = false; errors = 0; status = "Sender wird geöffnet …"; quick = true; retry++; return@onPreviewKeyEvent true }
                 if (digits.isNotEmpty()) { val n = digits.toInt(); digits = ""; channelByNumber(app.live?.channels.orEmpty(), n)?.takeIf { c -> c.id != id }?.let { c -> app.replace(Screen.LivePlayer(c.id)) }; return@onPreviewKeyEvent true }
-                label = true
-                if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
+                if (info) { info = false; return@onPreviewKeyEvent true }
+                // Fehlt das Bild, geht OK wie bisher zur Quellenwahl; sonst öffnet es die Senderleiste.
+                if (status != null && choices.size > 1) { label = true; pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true }
+                else if (catchupStart == null) openBar()
+                else label = true
                 true
             }
             Key.DirectionUp, Key.ChannelUp, Key.PageUp -> { if (catchupStart == null) zap(-1); true }
             Key.DirectionDown, Key.ChannelDown, Key.PageDown -> { if (catchupStart == null) zap(1); true }
-            Key.DirectionLeft, Key.DirectionRight -> { label = true; true }
+            Key.DirectionLeft, Key.DirectionRight -> { if (catchupStart == null) openBar() else label = true; true }
             Key.MediaStop -> { app.back(); true }
             else -> false
         }
     }.focusRequester(root).focusable()
         // Tablet: Tippen zeigt den Sendernamen und öffnet die Streamwahl, nach oben/unten wischen schaltet um.
-        .pointerInput(choices, streams?.current, picker) { detectTapGestures { if (picker) picker = false else { label = true; if (choices.size > 1) { pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true } } } }
+        .pointerInput(choices, streams?.current, picker) { detectTapGestures { if (picker) picker = false else if (bar || info) { bar = false; info = false } else if (catchupStart == null) openBar() else label = true } }
         .pointerInput(picker) {
             var drag = 0f
             detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (catchupStart == null && !picker) { if (drag < -120f) zap(1) else if (drag > 120f) zap(-1) } }) { change, dy -> change.consume(); drag += dy }
@@ -496,10 +554,75 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             }
             Label("Gilt für alle, die diesen Sender gerade sehen.", size = 1.2f, color = Muted)
         }
-        if (label) Column(Modifier.align(Alignment.TopStart).padding(SafeX, 3.u)) {
+        if (bar && catchupStart == null) ChannelBar(app.liveOrder, (liveList ?: app.live)?.channels.orEmpty(), id, barIndex, nowSec, choices.size > 1, Modifier.align(Alignment.BottomCenter))
+        if (info) InfoPanel(channel, infoShows, infoIndex, nowSec, Modifier.align(Alignment.BottomCenter))
+        if (label && !bar && !info) Column(Modifier.align(Alignment.TopStart).padding(SafeX, 3.u)) {
             Heading("${channel?.number?.let { "$it  " }.orEmpty()}${channel?.name.orEmpty()}", size = 2.2f)
             if (catchupStart != null) Label(archiveTitle ?: "Archiv", color = Muted)
             else channel?.categories?.takeIf { it.isNotEmpty() }?.let { Label(it.joinToString(" · "), color = Muted) }
+        }
+    }
+}
+
+/** Senderleiste unten über dem laufenden Bild: links/rechts markieren, OK schaltet um (Tipp: der Strom des markierten Senders wird erst dann geöffnet). */
+@Composable
+private fun ChannelBar(order: List<String>, channels: List<LiveChannel>, current: String, index: Int, now: Double, withSource: Boolean, modifier: Modifier) {
+    val app = LocalApp.current
+    val state = rememberLazyListState()
+    LaunchedEffect(index) { state.animateScrollToItem(Math.max(0, index - 2)) }
+    val byId = remember(channels) { channels.associateBy { it.id } }
+    Column(modifier.fillMaxWidth().background(Color(0xE6101015)).padding(top = 1.6.u, bottom = 2.u), Arrangement.spacedBy(1.u)) {
+        val sel = order.getOrNull(index)?.let { byId[it] }
+        Row(Modifier.padding(horizontal = SafeX), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
+            Heading(if (sel != null) "${sel.number?.let { "$it  " }.orEmpty()}${sel.name}" else "Quelle wählen", size = 1.8f)
+            if (sel?.next != null) Label("Danach: ${sel.next.title}", color = Muted, size = 1.3f)
+        }
+        LazyRow(Modifier.fillMaxWidth(), state, PaddingValues(horizontal = SafeX), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
+            itemsIndexed(order, { _, c -> c }) { i, cid ->
+                val c = byId[cid]
+                val on = i == index
+                Column(Modifier.width(24.u).height(8.u).background(if (on) Color.White else Color(0xFF2A2A30), Corner).padding(1.u, .8.u), Arrangement.spacedBy(.4.u)) {
+                    val fg = if (on) Color(0xFF111111) else TextColor
+                    Row(horizontalArrangement = Arrangement.spacedBy(.8.u), verticalAlignment = Alignment.CenterVertically) {
+                        if (c?.logo != null) AsyncImage(app.api.url(c.logo), null, Modifier.width(4.u).height(3.u), contentScale = ContentScale.Fit)
+                        Label((if (cid == current) "● " else "") + (c?.number?.let { "$it  " }.orEmpty()) + (c?.name ?: cid), Modifier.weight(1f), 1.4f, fg, FontWeight.SemiBold)
+                    }
+                    Label(c?.now?.title.orEmpty(), Modifier.fillMaxWidth(), 1.2f, fg.copy(alpha = .8f))
+                    if (c?.now != null) Box(Modifier.fillMaxWidth().height(.3.u).background(Color(0x66808088))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(c.now, now)).background(if (on) Color(0xFF111111) else Accent))
+                    }
+                }
+            }
+            if (withSource) item("quelle") {
+                val on = index == order.size
+                Box(Modifier.width(14.u).height(8.u).background(if (on) Color.White else Color(0xFF2A2A30), Corner), Alignment.Center) {
+                    Label("Quelle wählen", color = if (on) Color(0xFF111111) else TextColor, weight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+/** Info-Einblendung: Sendung, Zeit, Fortschritt, Beschreibung; links/rechts blättert durch vorherige und kommende Sendungen. */
+@Composable
+private fun InfoPanel(channel: LiveChannel?, shows: List<LiveShow>, index: Int, now: Double, modifier: Modifier) {
+    val show = shows.getOrNull(index)
+    Column(modifier.fillMaxWidth().background(Color(0xEB101015)).padding(SafeX, 2.u), Arrangement.spacedBy(.8.u)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(1.6.u), verticalAlignment = Alignment.CenterVertically) {
+            Heading("${channel?.number?.let { "$it  " }.orEmpty()}${channel?.name.orEmpty()}", size = 2f)
+            if (show != null) Label(relativeText(show, now).replaceFirstChar { it.uppercase() }, color = if (isRunning(show, now)) Color(0xFF7BD88F) else Muted)
+            Label("◀ ▶ blättern · Info schließt", Modifier.weight(1f), 1.2f, Muted, align = TextAlign.End)
+        }
+        if (show == null) Label(if (channel?.now != null) "Programm wird geladen …" else "Für diesen Sender gibt es kein Programm.", color = Muted)
+        else {
+            Heading(show.title, size = 2.2f, lines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(1.2.u), verticalAlignment = Alignment.CenterVertically) {
+                Label("${rangeText(show, now)} · ${minutesText(Math.round((show.stop - show.start) / 60))}", color = Muted)
+                if (isRunning(show, now)) Box(Modifier.width(30.u).height(.4.u).background(Color(0x66808088))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(show, now)).background(Accent))
+                }
+            }
+            Label(show.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.5f, lines = 4)
         }
     }
 }

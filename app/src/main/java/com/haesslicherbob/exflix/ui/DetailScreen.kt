@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,7 +149,8 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
         val preset = d.versions.find { it.selected }?.id
         val pick = chosen?.takeIf { it != preset }
         var downloadHint by remember { mutableStateOf<String?>(null) }
-        Row(Modifier.padding(top = 1.4.u).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
+        // Scrollbar: mit vielen Knöpfen (Fortsetzen, Herunterladen, Trailer, Liste, …) wurden die hinteren sonst abgeschnitten und waren nicht erreichbar.
+        Row(Modifier.padding(top = 1.4.u).fillMaxWidth().horizontalScroll(rememberScrollState()).focusRestorer().focusGroup(), Arrangement.spacedBy(1.u)) {
             d.playItemId?.let { play ->
                 TvButton(d.playLabel, Modifier.remembered("play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(play, false, pick)) }
                 if (d.positionMs > 0) TvButton("Von vorn", Modifier.remembered("restart"), R.drawable.ic_restart) { app.go(Screen.Player(play, true, pick)) }

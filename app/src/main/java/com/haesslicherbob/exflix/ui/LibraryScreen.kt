@@ -187,7 +187,7 @@ fun LibraryScreen(kind: String, genre: String?) {
                 Row(Modifier.fillMaxWidth().focusRestorer().focusGroup(), Arrangement.SpaceBetween) {
                     for (l in state.options.letters) Surface({ state.letter = l.takeIf { it != state.letter }; state.query++ },
                         Modifier.size(2.7.u).remembered("letter:$l"), shape = ClickableSurfaceDefaults.shape(Corner),
-                        colors = ClickableSurfaceDefaults.colors(if (l == state.letter) Accent else Color.Transparent, if (l == state.letter) TextColor else Muted, Color.White, Color(0xFF111111)),
+                        colors = ClickableSurfaceDefaults.colors(if (l == state.letter) Accent else Color.Transparent, if (l == state.letter) OnAccent else Muted, Color.White, Color(0xFF111111)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) { Label(l, Modifier.align(Alignment.Center), weight = FontWeight.SemiBold) }
                 }
             }

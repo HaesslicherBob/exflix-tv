@@ -217,6 +217,7 @@ fun ProfileScreen() {
         Spacer(Modifier.height(4.u))
         Row(horizontalArrangement = Arrangement.spacedBy(1.2.u)) {
             TvButton("Server ändern", Modifier.remembered("server"), small = true) { app.go(Screen.Server) }
+            TvButton("Design: ${Design.look.label}", Modifier.remembered("design"), small = true) { app.nextDesign() }
             TvButton("Nach Update suchen", Modifier.remembered("update"), small = true) {
                 if (note == "Suche läuft …") return@TvButton
                 note = "Suche läuft …"

@@ -92,9 +92,9 @@ internal fun QuickMenu(screen: Screen, close: () -> Unit) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(Color(0xA0050610))) {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Panel, RoundedCornerShape(topStart = 5.u, topEnd = 5.u))
-            .padding(SafeX, 3.u).focusGroup(), Arrangement.spacedBy(2.u)) {
+            .padding(SafeX, 2.4.u).focusGroup(), Arrangement.spacedBy(1.6.u)) {
             Heading("Schnellmenü", size = 2.8f)
-            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.6.u)) {
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u)) {
                 tiles.forEachIndexed { n, t ->
                     QuickTile(t, subtitle(t), if (n == 0) Modifier.focusRequester(first) else Modifier) {
                         close()
@@ -130,13 +130,13 @@ private fun loadedProfiles(): androidx.compose.runtime.State<List<Profile>?> {
 
 @Composable
 private fun QuickTile(t: Tile, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick, modifier.size(18.u, 12.u).semantics { contentDescription = t.label }, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(3.u)),
+    Surface(onClick, modifier.size(13.u, 9.u).semantics { contentDescription = t.label }, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(3.u)),
         colors = ClickableSurfaceDefaults.colors(ButtonColor, TextColor, TextColor.copy(alpha = .95f), Color(0xFF111111)),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(4.dp, Accent), shape = RoundedCornerShape(3.u))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
         Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-            Heading(t.label, size = 2.2f)
-            Label(sub, size = 1.3f, color = Muted)
+            Label(t.label, size = 2f, weight = FontWeight.Bold, align = TextAlign.Center)
+            Label(sub, size = 1.2f, align = TextAlign.Center)
         }
     }
 }

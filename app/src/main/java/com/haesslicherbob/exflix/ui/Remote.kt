@@ -91,3 +91,14 @@ object PlayerKeys {
         else -> null
     }
 }
+
+/** Gemeinsame Suche: Treffer unter den Live-Sendern (Name, Nummer oder laufende Sendung). */
+object LiveSearch {
+    fun match(channels: List<com.haesslicherbob.exflix.data.LiveChannel>, query: String, limit: Int = 12): List<com.haesslicherbob.exflix.data.LiveChannel> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return channels.filter { c ->
+            c.name.lowercase().contains(q) || c.number?.toString() == q || c.now?.title?.lowercase()?.contains(q) == true
+        }.sortedBy { if (it.name.lowercase().startsWith(q)) 0 else 1 }.take(limit)
+    }
+}

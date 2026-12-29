@@ -90,3 +90,15 @@ class RemoteTest {
         assertEquals(PlayerKey.ShelfFromUp, PlayerKeys.idle(Dir.Up, ok = false))
     }
 }
+
+class LiveSearchTest {
+    private fun ch(id: String, name: String, number: Int?, now: String?) = com.haesslicherbob.exflix.data.LiveChannel(id, number, name, now = now?.let { com.haesslicherbob.exflix.data.LiveShow(title = it, start = 0.0, stop = 1.0) })
+
+    @Test fun findet_sender_nach_name_nummer_und_sendung_namenstreffer_zuerst() {
+        val list = listOf(ch("1", "Das Erste", 1, "Tagesschau"), ch("2", "ZDF", 2, "Das große Fest"), ch("3", "Sport 1", 3, "Das Duell"))
+        assertEquals(listOf("1", "2", "3"), LiveSearch.match(list, "das").map { it.id })
+        assertEquals(listOf("2"), LiveSearch.match(list, "2").map { it.id })
+        assertEquals(listOf("1"), LiveSearch.match(list, "tages").map { it.id })
+        assertEquals(emptyList<String>(), LiveSearch.match(list, "  ").map { it.id })
+    }
+}

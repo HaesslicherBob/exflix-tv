@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -336,6 +337,7 @@ fun WishesScreen() {
         searched = query
     }
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+    val channels by androidx.compose.runtime.produceState(emptyList<com.haesslicherbob.exflix.data.LiveChannel>()) { if (evening) value = runCatching { app.api.live().channels }.getOrDefault(emptyList()) }
     LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), entry.keep("grid") { LazyGridState() },
         PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
         item("head", { GridItemSpan(maxLineSpan) }) {
@@ -396,11 +398,33 @@ fun SearchScreen() {
         result = try { app.api.search(query) } catch (e: ApiError) { ItemList(emptyList(), e.message) }
         searched = query
     }
+    val channels by androidx.compose.runtime.produceState(emptyList<com.haesslicherbob.exflix.data.LiveChannel>()) { if (evening) value = runCatching { app.api.live().channels }.getOrDefault(emptyList()) }
     LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), entry.keep("grid") { LazyGridState() },
         PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(1.4.u), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
         item("head", { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Film oder Serie suchen", Modifier.width(52.u).remembered("input"))
+            }
+        }
+        // Abendlicht: eine Suche für Mediathek und Live-TV; Sender stehen vor den Titeln.
+        if (evening) {
+            val hits = LiveSearch.match(channels, text)
+            if (hits.isNotEmpty()) item("live", { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(.8.u)) {
+                    Heading("Live-TV", size = 1.6f)
+                    androidx.compose.foundation.lazy.LazyRow(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(1.u)) {
+                        items(hits, { it.id }) { c ->
+                            Surface({ app.liveOrder = hits.map { it.id }; app.go(Screen.LivePlayer(c.id)) }, Modifier.width(24.u).height(6.u).remembered("live:${c.id}"),
+                                shape = ClickableSurfaceDefaults.shape(Corner), colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+                                Column(Modifier.fillMaxSize().padding(1.2.u, .6.u), Arrangement.Center) {
+                                    Label(c.name, weight = FontWeight.Bold)
+                                    c.now?.let { Label(it.title, size = 1.2f, color = Muted) }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         result?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }

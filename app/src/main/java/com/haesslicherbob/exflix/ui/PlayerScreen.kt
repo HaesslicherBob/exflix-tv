@@ -205,7 +205,12 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 when (state) {
                     Player.STATE_READY -> status = null
                     Player.STATE_BUFFERING -> if (status == null) status = ""
-                    Player.STATE_ENDED -> info?.next?.let { playNext(it.id) } ?: leave()
+                    Player.STATE_ENDED -> {
+                        val i = info
+                        // Der Strom brach weit vor dem Ende ab (tote Sitzung): neu laden statt zur nächsten Folge zu springen.
+                        if (i != null && endedEarly(player.currentPosition, i.durationMs, i.durationEstimated == false) && ++earlyEnds <= retryMax) return reload(player.currentPosition)
+                        i?.next?.let { goNext(it.id) } ?: leave()
+                    }
                 }
             }
 
@@ -262,6 +267,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     }
 
     private var fails = 0
+    private var earlyEnds = 0
     private var okFrom = 0L
     private var retryMax = 3
 
@@ -391,7 +397,27 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     private var nextPressed = false
     /** „Nächste Folge“ per Knopf oder Taste: Der Medienlotse merkt sich die Restlaufzeit und lernt, wann der Abspann beginnt. */
-    fun pressNext() { val n = info?.next ?: return; nextPressed = true; playNext(n.id) }
+    fun pressNext() { val n = info?.next ?: return; nextPressed = true; goNext(n.id) }
+
+    private var leaving = false
+    /** Nur einmal weiter: schnelles Doppeldrücken, Frist-Ablauf und Folgenende dürfen nicht mehrfach umschalten. */
+    fun goNext(next: String) { if (leaving) return; leaving = true; playNext(next) }
+
+    private var away: Job? = null
+    private var releasedAt: Long? = null
+    /** App im Hintergrund (Home, Standby): pausiert; nach einer Weile wird die Sitzung freigegeben, damit nichts weiter beim Server abfragt. */
+    fun background() {
+        player.pause()
+        away?.cancel()
+        away = scope.launch {
+            delay(BACKGROUND_RELEASE_MS)
+            if (info != null && error == null) { val at = now(); releasedAt = at; resumeAt = at; finish(); status = "Pausiert" }
+        }
+    }
+    fun foreground() {
+        away?.cancel(); away = null
+        releasedAt?.let { releasedAt = null; load(it) }
+    }
 
     private fun report(event: String) {
         val i = info ?: return
@@ -440,7 +466,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     fun jump(direction: Int, fast: Boolean = false) {
         val i = info ?: return
         if (!started) return
-        val to = ((target ?: now()) + direction * stepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
+        val to = jumpTarget(target ?: now(), direction * stepMs * (if (fast) 3 else 1), duration)
         target = to
         position = to
         scrubbing = true
@@ -505,7 +531,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     val scope = rememberCoroutineScope()
     val state = remember { PlayerState(context, app, id, scope, { app.back() }) { app.replace(Screen.Player(it, false)) } }
     DisposableEffect(Unit) { state.start(if (restart) 0 else null, version); onDispose { state.close() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.background() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { state.foreground() }
 
     var visible by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf<String?>(null) } // "tracks", "version"
@@ -536,7 +563,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         val seen = touched
         delay(wait)
         val next = info?.next
-        if (next != null && touched == seen && state.playing && state.error == null && menu == null) app.replace(Screen.Player(next.id, false))
+        if (next != null && touched == seen && state.playing && state.error == null && menu == null) state.goNext(next.id)
     }
     LaunchedEffect(offerAlt) { if (offerAlt) { menu = null; visible = false } }   // Leiste weg, der Knopf bekommt den Fokus
     LaunchedEffect(visible, menu, state.error, offer) {

@@ -103,7 +103,7 @@ private fun Current(app: App) {
                 Screen.Live -> skin.Frame(s) { LiveScreen() }
                 is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)
                 Screen.Search -> skin.Frame(s) { skin.Search() }
-                is Screen.Title -> skin.Detail(s.id)
+                is Screen.Title -> skin.Detail(s.id, s.episode)
                 is Screen.Person -> PersonScreen(s.id)
                 is Screen.Update -> UpdateScreen(s.update)
                 is Screen.Player -> skin.Player(s.id, s.restart, s.version)

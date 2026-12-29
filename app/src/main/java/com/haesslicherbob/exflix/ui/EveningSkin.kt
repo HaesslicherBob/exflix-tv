@@ -83,7 +83,7 @@ private fun EveningFrame(screen: Screen, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun QuickMenu(screen: Screen, close: () -> Unit) {
+internal fun QuickMenu(screen: Screen, close: () -> Unit) {
     val app = LocalApp.current
     val inLive = screen == Screen.Live
     val profiles = loadedProfiles()

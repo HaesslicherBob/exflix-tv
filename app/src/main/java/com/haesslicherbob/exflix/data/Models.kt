@@ -1,5 +1,6 @@
 package com.haesslicherbob.exflix.data
 
+import com.haesslicherbob.exflix.Screen
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -38,7 +39,11 @@ interface Title {
     @SerialName("position_ms") val positionMs: Long = 0, val progress: Float? = null,
     @SerialName("progress_text") override val progressText: String? = null,
     val played: Boolean = false, val favorite: Boolean = false, val watchlist: Boolean = false, val badge: String? = null,
-    @SerialName("play_label") val playLabel: String = "Abspielen") : Title
+    @SerialName("play_label") val playLabel: String = "Abspielen",
+    @SerialName("series_id") val seriesId: String? = null) : Title {
+    /** Folgen öffnen ihre Serie mit dieser Folge vorgewählt, alles andere den Titel selbst. */
+    fun screen(): Screen.Title = if (type == "episode" && seriesId != null) Screen.Title(seriesId, id) else Screen.Title(id)
+}
 
 @Serializable data class Row(val id: String, val title: String, val items: List<Card>)
 

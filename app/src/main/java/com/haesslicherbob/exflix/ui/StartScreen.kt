@@ -68,7 +68,7 @@ fun StartScreen(kind: String?) {
             TitleText(h, Modifier.offset(MenuX, 2.6.u).width(50.u).height(13.u), 4.6.u, 24.u, 2.8f, 2)
             Row(Modifier.offset(MenuX, 15.8.u), Arrangement.spacedBy(1.u)) {
                 TvButton(h.playLabel, Modifier.remembered("hero-play"), R.drawable.ic_play, primary = true) { app.go(Screen.Player(h.id, false)) }
-                TvButton("Mehr Infos", Modifier.remembered("hero-info"), R.drawable.ic_info) { app.go(Screen.Title(h.id)) }
+                TvButton("Mehr Infos", Modifier.remembered("hero-info"), R.drawable.ic_info) { app.go(h.screen()) }
             }
         }
         FocusAtStart(3.4.u) {
@@ -84,7 +84,7 @@ fun StartScreen(kind: String?) {
                 items(home.rows, { it.id }) { r ->
                     TitleRow(r.id, r.title, r.items, onFocus = { wanted = it },
                         // langes OK spielt sofort ab; Serien (ohne gemerkte Folge) öffnen die Seite
-                        onLongClick = { c -> app.go(if (c.type == "series") Screen.Title(c.id) else Screen.Player(c.id, false)) }) { app.go(Screen.Title(it.id)) }
+                        onLongClick = { c -> app.go(if (c.type == "series") c.screen() else Screen.Player(c.id, false)) }) { app.go(it.screen()) }
                 }
                 if (kind == null) item("layout") {
                     CardRow("layout", null, SafeX) { item("layout-button") { TvButton("Startseite anpassen", Modifier.remembered("layout"), R.drawable.ic_filter, small = true) { app.go(Screen.HomeLayout) } } }

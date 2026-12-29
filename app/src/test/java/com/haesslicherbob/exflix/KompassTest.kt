@@ -2,6 +2,14 @@ package com.haesslicherbob.exflix
 
 import com.haesslicherbob.exflix.data.Card
 import com.haesslicherbob.exflix.ui.Brightness
+import com.haesslicherbob.exflix.ui.Choice
+import com.haesslicherbob.exflix.ui.decodeChoice
+import com.haesslicherbob.exflix.ui.encodeChoice
+import com.haesslicherbob.exflix.ui.choiceText
+import com.haesslicherbob.exflix.ui.dayKey
+import com.haesslicherbob.exflix.ui.episodeReasons
+import com.haesslicherbob.exflix.ui.episodesFit
+import com.haesslicherbob.exflix.ui.tally
 import com.haesslicherbob.exflix.ui.Kind
 import com.haesslicherbob.exflix.ui.Mood
 import com.haesslicherbob.exflix.ui.Pick
@@ -78,5 +86,33 @@ class KompassTest {
         assertEquals(com.haesslicherbob.exflix.ui.Look.Kompass, com.haesslicherbob.exflix.ui.Design.parse("kompass"))
         assertEquals(Brightness.Dark, com.haesslicherbob.exflix.ui.Design.parseBrightness(null))
         assertEquals(Kind.Movie, com.haesslicherbob.exflix.ui.Choice().kind)
+    }
+
+    @Test fun serienabend_folgen_und_begruendung() {
+        val ep = Card("e1", "episode", "Kleine Helden", subtitle = "S2 F4", progressText = "noch 31 Min.", runtimeMs = 42 * 60_000L, seriesId = "s1")
+        assertEquals(2, episodesFit(ep, Time.Medium)); assertEquals(null, episodesFit(ep, Time.Any)); assertEquals(1, episodesFit(ep.copy(runtimeMs = 60 * 60_000L), Time.Short))
+        assertEquals(listOf("S2 F4 · noch 31 Min.", "Zeit für 2 Folgen"), episodeReasons(ep, Time.Medium))
+        assertTrue(fitsTime(ep.copy(runtimeMs = 99 * 60_000L), Time.Short, null))
+    }
+
+    @Test fun serienabend_prueft_die_serie_bei_anderen_profilen() = runBlocking {
+        val ep = Card("e1", "episode", "x", seriesId = "s1")
+        val asked = mutableListOf<String>()
+        verify(listOf(Pick(ep, emptyList(), true)), listOf("k"), mutableSetOf(), 1) { _, id -> asked += id; false }
+        assertEquals(listOf("s1"), asked)
+    }
+
+    @Test fun abend_assistent_merkt_wahl() {
+        val c = Choice(Time.Long, Kind.Resume, Mood.Tense)
+        assertEquals(c, decodeChoice(encodeChoice(c)))
+        assertEquals(null, decodeChoice("kaputt")); assertEquals(null, decodeChoice(null))
+        assertEquals("kompass_day:p1:3", dayKey("p1", 3))
+        assertEquals("Serienabend · Abendfüllend · Spannend", choiceText(c))
+    }
+
+    @Test fun abstimmung() {
+        assertEquals("b", tally(listOf("a", "b", "b"), listOf("a", "b", "c")))
+        assertEquals("b", tally(listOf("a", "b"), listOf("b", "a", "c")))
+        assertEquals("x", tally(emptyList(), listOf("x", "y")))
     }
 }

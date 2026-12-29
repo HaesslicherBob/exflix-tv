@@ -287,7 +287,7 @@ fun FavoritesScreen(watchlist: Boolean = false) {
             for (row in list.rows) {
                 item("title:${row.id}", { GridItemSpan(maxLineSpan) }) { Heading(row.title, size = 1.7f) }
                 items(row.items, { "${row.id}:${it.id}" }) { c ->
-                    CardView(c, Modifier.remembered("${row.id}:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                    CardView(c, Modifier.remembered("${row.id}:${c.id}"), width = 10.8.u, poster = true) { app.go(c.screen()) }
                 }
             }
         }
@@ -306,7 +306,7 @@ fun HistoryScreen() {
             item("head", { GridItemSpan(maxLineSpan) }) { Heading("Zuletzt gesehen", size = 2.8f) }
             list.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Label(it, color = TextColor, lines = 2) } }
             items(list.items, { it.id }) { c ->
-                CardView(c, Modifier.remembered("history:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                CardView(c, Modifier.remembered("history:${c.id}"), width = 10.8.u, poster = true) { app.go(c.screen()) }
             }
         }
     }
@@ -405,7 +405,7 @@ fun SearchScreen() {
         }
         result?.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 1.u)) } }
         items(result?.items.orEmpty(), { it.id }) { c ->
-            CardView(c, Modifier.remembered("card:${c.id}"), width = 12.8.u) { app.go(Screen.Title(c.id)) }
+            CardView(c, Modifier.remembered("card:${c.id}"), width = 12.8.u) { app.go(c.screen()) }
         }
     }
 }

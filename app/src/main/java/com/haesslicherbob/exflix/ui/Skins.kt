@@ -11,7 +11,7 @@ import com.haesslicherbob.exflix.Screen
 interface Skin {
     @Composable fun Frame(screen: Screen, content: @Composable () -> Unit) = MenuFrame(screen, content)
     @Composable fun Start(kind: String?) = StartScreen(kind)
-    @Composable fun Detail(id: String) = DetailScreen(id)
+    @Composable fun Detail(id: String, episode: String? = null) = DetailScreen(id, episode)
     @Composable fun Player(id: String, restart: Boolean, version: String?) = PlayerScreen(id, restart, version)
     @Composable fun Search() = SearchScreen()
 }

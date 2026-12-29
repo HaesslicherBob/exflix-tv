@@ -66,10 +66,10 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DetailScreen(id: String) {
+fun DetailScreen(id: String, episode: String? = null) {
     val app = LocalApp.current
     val entry = LocalEntry.current
-    val state = loaded("item") { app.api.item(id) }
+    val state = loaded("item") { app.api.item(id, episode) }
     Content(state) { d ->
         InitialFocus(if (d.playItemId != null) "play" else "favorite")
         // Extras (Staffel 0) stehen als eigene Zeile unter den Folgen, nicht im Umschalter (nur wenn es auch echte Staffeln gibt).
@@ -96,7 +96,7 @@ fun DetailScreen(id: String) {
                             }
                         }
                     }
-                    if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
+                    if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season, episode) }
                     item("missing") { MissingRows(d.id, seasons.firstOrNull { it.id == season }?.number) }
                     if (extras != null) item("extras") { ExtrasRow(d.id, extras.id) }
                 }
@@ -105,7 +105,7 @@ fun DetailScreen(id: String) {
                     CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) { app.go(Screen.Person(it.id)) } } }
                 }
                 similar.value?.items?.takeIf { it.isNotEmpty() }?.let { list ->
-                    item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(Screen.Title(it.id)) } }
+                    item("similar") { TitleRow("similar", "Ähnliche Titel", list, SafeX) { app.go(it.screen()) } }
                 }
             } }
         }
@@ -287,10 +287,10 @@ private fun Versions(list: List<Version>, current: String?, pick: (String) -> Un
 }
 
 @Composable
-private fun EpisodeRow(series: String, season: String) {
+private fun EpisodeRow(series: String, season: String, episode: String?) {
     val app = LocalApp.current
     val entry = LocalEntry.current
-    val state = loaded("episodes:$season") { app.api.episodes(series, season) }
+    val state = loaded("episodes:$season") { app.api.episodes(series, season, episode) }
     val list = state.value ?: return Label(state.error ?: "Folgen werden geladen …", Modifier.padding(SafeX, 1.u).height(17.u), color = Muted)
     entry.keep("row:episodes:$season") { LazyListState(list.focusIndex) }
     CardRow("episodes:$season", null, SafeX) {

@@ -80,10 +80,10 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     suspend fun checkPin(profileId: String, pin: String): PinResult = send("POST", "profiles/$profileId/pin", PinRequest(pin))
     suspend fun home(): Home = fresh { get("home") }
     suspend fun browse(kind: String, genre: String?): Home = fresh { get("browse/$kind", "genre" to genre) }
-    suspend fun item(id: String): Detail = fresh { get("items/$id") }
+    suspend fun item(id: String, episode: String? = null): Detail = fresh { get("items/$id", "episode_id" to episode) }
     suspend fun person(id: String): PersonDetail = get("persons/$id")
     suspend fun similar(id: String): ItemList = get("items/$id/similar")
-    suspend fun episodes(id: String, season: String): Episodes = fresh { get("series/$id/episodes", "season_id" to season) }
+    suspend fun episodes(id: String, season: String, episode: String? = null): Episodes = fresh { get("series/$id/episodes", "season_id" to season, "episode_id" to episode) }
     suspend fun search(text: String): ItemList = get("search", "q" to text)
     suspend fun favorites(): RowList = get("favorites")
     suspend fun watchlist(): RowList = get("watchlist")

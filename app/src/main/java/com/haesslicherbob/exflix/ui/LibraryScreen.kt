@@ -193,7 +193,7 @@ fun LibraryScreen(kind: String, genre: String?) {
             }
             state.message?.let { item("message", { GridItemSpan(maxLineSpan) }) { Heading(it, Modifier.padding(vertical = 2.u)) } }
             itemsIndexed(state.cards, { _, c -> c.id }) { _, c ->
-                CardView(c, Modifier.remembered("card:${c.id}"), width = 10.8.u, poster = true) { app.go(Screen.Title(c.id)) }
+                CardView(c, Modifier.remembered("card:${c.id}"), width = 10.8.u, poster = true) { app.go(c.screen()) }
             }
         }
         if (surprise) SurpriseDialog(kind, state) { surprise = false; entry.focusKey = "surprise"; entry.restoreFocus = true }
@@ -234,7 +234,7 @@ private fun SurpriseDialog(kind: String, state: LibraryState, close: () -> Unit)
                 }
                 Row(Modifier.padding(top = .6.u).focusGroup(), Arrangement.spacedBy(1.u)) {
                     TvButton(c.playLabel, Modifier.focusRequester(focus), R.drawable.ic_play, primary = true) { close(); app.go(Screen.Player(c.id, false, null)) }
-                    TvButton("Mehr Infos", icon = R.drawable.ic_info) { close(); app.go(Screen.Title(c.id)) }
+                    TvButton("Mehr Infos", icon = R.drawable.ic_info) { close(); app.go(c.screen()) }
                     TvButton("Nochmal", icon = R.drawable.ic_dice) { round++ }
                 }
             } else if (error != null) {

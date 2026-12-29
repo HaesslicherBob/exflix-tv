@@ -218,6 +218,7 @@ fun LiveScreen() {
         Column(Modifier.fillMaxSize().padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
+                all.slots?.let { sl -> Label("Anbieter: ${sl.text}", Modifier.padding(start = .6.u), 1.2f, color = if (sl.free > 0) Muted else Color(0xFFF5B942)) }
             }
             if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
                 items(listOf<String?>(null, FAVORITES) + all.categories, { it ?: "" }) { c ->

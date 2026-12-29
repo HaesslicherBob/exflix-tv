@@ -1,6 +1,7 @@
 package com.haesslicherbob.exflix.ui
 
 import androidx.activity.compose.BackHandler
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -149,6 +151,8 @@ fun LibraryScreen(kind: String, genre: String?) {
         val scope = rememberCoroutineScope()
         var drawer by remember { mutableStateOf<String?>(null) } // "sort", "filter"
         var surprise by remember { mutableStateOf(false) }
+        val context = LocalContext.current
+        var toastText by remember { mutableStateOf("") }
         InitialFocus("sort")
         LaunchedEffect(state.query) { if (state.loaded != state.query) state.load(true) }
         LaunchedEffect(grid) {
@@ -165,6 +169,14 @@ fun LibraryScreen(kind: String, genre: String?) {
                     TvButton("${state.sort.label} ${if (state.order == "asc") "↑" else "↓"}", Modifier.remembered("sort"), R.drawable.ic_sort) { drawer = "sort" }
                     TvButton(if (state.count > 0) "Filter (${state.count})" else "Filter", Modifier.remembered("filter"), R.drawable.ic_filter) { drawer = "filter" }
                     TvButton("Überrasch mich", Modifier.remembered("surprise"), R.drawable.ic_dice) { surprise = true }
+                    if (state.count > 0) TvButton("Als Zeile speichern", Modifier.remembered("saverow"), R.drawable.ic_bookmark) {
+                        scope.launch {
+                            val name = "${state.options.title}: ${state.filters.values.flatten().joinToString(", ") { it.label }}".take(40)
+                            val ok = try { app.api.homeFilterAdd(name, kind, state.filterQuery().map { it.second.orEmpty() }, state.sort.id); true } catch (e: ApiError) { toastText = e.message ?: "Das hat nicht geklappt"; false }
+                            if (ok) toastText = "Gespeichert: „$name“ erscheint auf der Startseite"
+                            Toast.makeText(context, toastText, Toast.LENGTH_LONG).show()
+                        }
+                    }
                     if (state.count > 0 || state.letter != null) TvButton("Zurücksetzen", Modifier.remembered("reset"), R.drawable.ic_close) {
                         entry.focusKey = "filter"; entry.restoreFocus = true
                         scope.launch { state.reset() }

@@ -7,6 +7,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.haesslicherbob.exflix.data.HomeLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -403,5 +406,37 @@ fun SearchScreen() {
         items(result?.items.orEmpty(), { it.id }) { c ->
             CardView(c, Modifier.remembered("card:${c.id}"), width = 12.8.u) { app.go(Screen.Title(c.id)) }
         }
+    }
+}
+
+
+/** „Startseite anpassen“: Zeilen ein- und ausblenden, gespeicherte Filter-Zeilen löschen. Gilt je Profil. */
+@Composable
+fun HomeLayoutScreen() {
+    val app = LocalApp.current
+    val entry = LocalEntry.current
+    val scope = rememberCoroutineScope()
+    var layout by entry.keep("layout") { mutableStateOf<HomeLayout?>(null) } as MutableState<HomeLayout?>
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { if (layout == null) try { layout = app.api.homeLayout() } catch (e: ApiError) { error = e.message } }
+    InitialFocus("row:first")
+    LazyColumn(Modifier.fillMaxSize(), entry.keep("list") { androidx.compose.foundation.lazy.LazyListState() }, PaddingValues(MenuX, 2.4.u, SafeX, 6.u), verticalArrangement = Arrangement.spacedBy(.6.u)) {
+        item("head") { Heading("Startseite anpassen", size = 2.6f) }
+        item("hint") { Label("Gilt für dieses Profil. Eigene Zeilen entstehen in Filme oder Serien mit „Als Zeile speichern“.", Modifier.padding(bottom = 1.u), 1.3f, Muted, lines = 2) }
+        error?.let { item("error") { Heading(it) } }
+        val rows = layout?.rows.orEmpty()
+        itemsIndexed(rows, { _, r -> r.id }) { i, r ->
+            Row(Modifier.focusGroup(), Arrangement.spacedBy(1.u), Alignment.CenterVertically) {
+                TvButton(r.title + if (r.hidden) "  ·  ausgeblendet" else "", Modifier.width(60.u).remembered(if (i == 0) "row:first" else "row:${r.id}"), if (r.hidden) null else R.drawable.ic_check, selected = !r.hidden) {
+                    scope.launch {
+                        try { layout = app.api.homeLayoutSet(rows.filter { if (it.id == r.id) !it.hidden else it.hidden }.map { it.id }) } catch (e: ApiError) { error = e.message }
+                    }
+                }
+                if (r.custom) TvButton("Löschen", Modifier.remembered("del:${r.id}"), R.drawable.ic_close, small = true) {
+                    scope.launch { try { layout = app.api.homeFilterDelete(r.id.removePrefix("f-")) } catch (e: ApiError) { error = e.message } }
+                }
+            }
+        }
+        if (layout != null && rows.isEmpty()) item("none") { Label("Noch keine Zeilen.", color = Muted) }
     }
 }

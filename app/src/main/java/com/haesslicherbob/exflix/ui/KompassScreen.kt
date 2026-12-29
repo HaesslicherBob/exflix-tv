@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -65,7 +64,7 @@ object KompassSkin : Skin {
     @Composable override fun Start(kind: String?) = if (kind == null) KompassScreen() else StartScreen(kind)
 }
 
-enum class Phase { Ask, Pin, Loading, Results, Notice }
+enum class Phase { Ask, Pin, Loading, Results, Notice, Vote }
 
 /** Zustand des Fragebogens; bleibt im Stapel liegen, damit „Zurück“ aus der Detailseite die Vorschläge wieder zeigt. */
 class KompassState {
@@ -78,6 +77,9 @@ class KompassState {
     var pinMessage by mutableStateOf("")
     var names by mutableStateOf<List<String>>(emptyList())
     var limited by mutableStateOf(false)
+    var heading by mutableStateOf<String?>(null)
+    var voteIdx by mutableStateOf(0)
+    val votes = mutableListOf<String>()
     val unlocked = mutableSetOf<String>()               // per PIN freigeschaltet, werden beim Verlassen wieder gesperrt
     var ranked: List<Pick> = emptyList()
     val seen = mutableSetOf<String>()
@@ -95,6 +97,14 @@ fun KompassScreen() {
     val home = loaded("kompass-home") { app.api.home() }.value
     val api = app.api
 
+    // Wechselt die Ansicht (Fragen, Vorschläge, PIN), liegt der Fokus sofort auf dem passenden Knopf. Sonst springt er ins Seitenmenü.
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(st.phase, st.voteIdx) {
+        if (first) { first = false; return@LaunchedEffect }
+        val key = when (st.phase) { Phase.Results -> "k:play:${st.picks.firstOrNull()?.card?.id}"; Phase.Ask -> "k:go"; Phase.Notice -> "k:again"; Phase.Pin -> "pin:5"; Phase.Vote -> "k:v:${st.voteIdx}:0"; Phase.Loading -> null }
+        if (key != null) { entry.focusKey = key; entry.restoreFocus = true }
+    }
+
     // Beim Verlassen: per PIN zugeschaltete Profile sperren; die Vorschläge gelten dann nicht mehr (sie würden sonst ohne deren Regeln weitergehen).
     DisposableEffect(Unit) {
         onDispose {
@@ -106,6 +116,8 @@ fun KompassScreen() {
     }
 
     fun suggest() {
+        app.setKompassDay(dayKey(me.id, java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)), encodeChoice(st.choice))
+        st.heading = null
         st.phase = Phase.Loading
         scope.launch {
             try { suggestFor(api, me, profiles.filter { it.id in st.who }, st) } catch (e: ApiError) { st.message = e.message.orEmpty().ifEmpty { "Das hat nicht geklappt." }; st.phase = Phase.Notice }
@@ -133,11 +145,13 @@ fun KompassScreen() {
                 TvButton("Anders wählen", Modifier.remembered("k:again"), R.drawable.ic_back, primary = true) { st.phase = Phase.Ask }
                 InitialFocus("k:again")
             }
+            Phase.Vote -> Vote(st)
             Phase.Results -> Results(st, me, onMore = {
+                st.heading = null
                 st.phase = Phase.Loading
                 scope.launch { try { st.picks = moreFor(api, st); st.phase = if (st.picks.isEmpty()) Phase.Notice else Phase.Results; if (st.picks.isEmpty()) st.message = NOTHING } catch (e: ApiError) { st.message = e.message.orEmpty(); st.phase = Phase.Notice } }
             })
-            Phase.Ask -> Ask(st, me, profiles, home?.rows?.firstOrNull { it.id == "weiterschauen" }?.items?.firstOrNull(), onSuggest = ::suggest, onLock = { id -> scope.launch { runCatching { api.lockProfile(id) } } })
+            Phase.Ask -> Ask(st, me, profiles, home?.rows?.firstOrNull { it.id == "weiterschauen" }?.items?.firstOrNull(), onSuggest = ::suggest, onDay = { c -> st.choice = c; suggest() }, onLock = { id -> scope.launch { runCatching { api.lockProfile(id) } } })
         }
     }
 }
@@ -163,7 +177,7 @@ private fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun Ask(st: KompassState, me: Profile, profiles: List<Profile>, resume: Card?, onSuggest: () -> Unit, onLock: (String) -> Unit) {
+private fun Ask(st: KompassState, me: Profile, profiles: List<Profile>, resume: Card?, onSuggest: () -> Unit, onDay: (Choice) -> Unit, onLock: (String) -> Unit) {
     val app = LocalApp.current
     val now = java.util.Calendar.getInstance()
     val day = listOf("Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag")[now.get(java.util.Calendar.DAY_OF_WEEK) - 1]
@@ -195,6 +209,9 @@ private fun Ask(st: KompassState, me: Profile, profiles: List<Profile>, resume: 
         Spacer(Modifier.height(1.8.u))
         Row(Modifier, Arrangement.spacedBy(1.u), Alignment.CenterVertically) {
             TvButton("Vorschläge zeigen", Modifier.remembered("k:go"), R.drawable.ic_play, primary = true, onClick = onSuggest)
+            decodeChoice(app.kompassDay(dayKey(me.id, now.get(java.util.Calendar.DAY_OF_WEEK))))?.let { c ->
+                TvButton("Wie letzten $day: ${choiceText(c)}", Modifier.remembered("k:day"), R.drawable.ic_clock, small = true) { onDay(c) }
+            }
             if (resume != null) TvButton("Weiter: ${resume.title}${resume.subtitle?.let { " · $it" } ?: ""}", Modifier.remembered("k:resume"), R.drawable.ic_play, small = true) { app.go(resume.screen()) }
         }
     }
@@ -211,10 +228,11 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
             Column {
                 Label(st.names.joinToString(" & ").uppercase(), size = 1.2f, color = Muted, weight = FontWeight.SemiBold)
                 Spacer(Modifier.height(.4.u))
-                Serif(if (st.picks.size == 1) "Ein Vorschlag." else "${st.picks.size} Vorschläge.", 3.6f)
+                Serif(st.heading ?: if (st.picks.size == 1) "Ein Vorschlag." else "${st.picks.size} Vorschläge.", 3.6f)
             }
             Row(Modifier, Arrangement.spacedBy(.9.u)) {
                 TvButton("Noch drei", Modifier.remembered("k:more"), R.drawable.ic_restart, small = true, onClick = onMore)
+                if (st.names.size > 1 && st.picks.size > 1) TvButton("Abstimmen", Modifier.remembered("k:vote"), R.drawable.ic_check, small = true) { st.votes.clear(); st.voteIdx = 0; st.phase = Phase.Vote }
                 TvButton("Anders wählen", Modifier.remembered("k:again"), R.drawable.ic_back, small = true) { st.phase = Phase.Ask }
             }
         }
@@ -230,11 +248,11 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
                     Serif(c.title, if (big) 2.6f else 2f)
                     Label((if (c.meta.isNotEmpty()) c.meta.take(3) else listOfNotNull(c.year?.toString())).joinToString(" · "), size = 1.2f, color = Muted)
                     Spacer(Modifier.height(.5.u))
-                    for (r in reasons(c, x.listNames, x.unplayedForAll, st.names)) Label("• $r", size = 1.25f, color = Muted)
+                    for (r in (if (c.type == "episode") episodeReasons(c, st.choice.time) else reasons(c, x.listNames, x.unplayedForAll, st.names))) Label("• $r", size = 1.25f, color = Muted)
                     Spacer(Modifier.height(.9.u))
                     Row(Modifier, Arrangement.spacedBy(.6.u)) {
-                        val movie = c.type == "movie"
-                        TvButton(if (movie) "Starten" else "Ansehen", Modifier.remembered("k:play:${c.id}"), R.drawable.ic_play, primary = true, small = true) { app.go(if (movie) Screen.Player(c.id, false) else c.screen()) }
+                        val movie = c.type == "movie" || c.type == "episode"
+                        TvButton(if (c.type == "episode") "Weiterschauen" else if (movie) "Starten" else "Ansehen", Modifier.remembered("k:play:${c.id}"), R.drawable.ic_play, primary = true, small = true) { app.go(if (movie) Screen.Player(c.id, false) else c.screen()) }
                         TvButton("Details", Modifier.remembered("k:info:${c.id}"), R.drawable.ic_info, small = true, iconOnly = true) { app.go(c.screen()) }
                         TvButton("Merken", Modifier.remembered("k:keep:${c.id}"), R.drawable.ic_heart, small = true, iconOnly = true) {
                             scope.launch { val ok = runCatching { app.api.flag(c.id, "watchlist", true) }.isSuccess; Toast.makeText(context, if (ok) "Auf Meine Liste gesetzt" else "Das hat nicht geklappt", Toast.LENGTH_SHORT).show() }
@@ -246,6 +264,41 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
         if (st.names.size > 1) {
             Spacer(Modifier.height(1.2.u))
             Label("Es laufen nur Titel, die alle ${st.names.size} sehen dürfen.${if (st.limited) " Die Länge richtet sich nach der kürzesten Restzeit." else ""} Gezählt wird die Fernsehzeit von ${me.name}.", size = 1.2f, color = Muted, lines = 2, modifier = Modifier.width(80.u))
+        }
+    }
+}
+
+/** Abstimmung reihum: die Fernbedienung wandert, jeder wählt einen Vorschlag; Mehrheit gewinnt, bei Gleichstand der bessere. */
+@Composable
+private fun Vote(st: KompassState) {
+    val voter = st.names.getOrNull(st.voteIdx) ?: return
+    InitialFocus("k:v:${st.voteIdx}:0")
+    Column(Modifier.fillMaxSize().padding(MenuX, 2.8.u, SafeX, 0.dp)) {
+        Label("STIMME ${st.voteIdx + 1} VON ${st.names.size}", size = 1.2f, color = Muted, weight = FontWeight.SemiBold)
+        Spacer(Modifier.height(.4.u))
+        Serif("$voter, was möchtest du?", 3.6f)
+        Spacer(Modifier.height(1.6.u))
+        Row(Modifier, Arrangement.spacedBy(1.5.u), Alignment.Top) {
+            st.picks.forEachIndexed { i, x ->
+                Surface({
+                    st.votes += x.card.id
+                    if (st.voteIdx + 1 < st.names.size) st.voteIdx += 1
+                    else {
+                        val win = tally(st.votes, st.picks.map { it.card.id })?.let { id -> st.picks.first { it.card.id == id } }
+                        if (win != null) { st.picks = listOf(win); st.heading = "Gewählt: ${win.card.title}" }
+                        st.phase = Phase.Results
+                    }
+                }, Modifier.width(26.u).remembered("k:v:${st.voteIdx}:$i"), shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(2.u)),
+                    colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, SurfaceColor, TextColor),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Accent), shape = RoundedCornerShape(2.u)))) {
+                    Column(Modifier.padding(1.u)) {
+                        Picture(x.card.images.card, 640, x.card.title, Modifier.fillMaxWidth().height(14.u).clip(Corner))
+                        Spacer(Modifier.height(.7.u))
+                        Serif(x.card.title, 2.2f)
+                    }
+                }
+            }
         }
     }
 }
@@ -281,18 +334,18 @@ private suspend fun suggestFor(api: Api, me: Profile, picked: List<Profile>, st:
     st.names = picked.map { it.name }
     st.others = picked.filter { it.id != me.id }.map { it.id }
     st.seen.clear()
-    val kinds = when (choice.kind) { Kind.Movie -> listOf(MOVIES); Kind.Series -> listOf(SERIES); Kind.Any -> listOf(MOVIES, SERIES) }
+    val kinds = when (choice.kind) { Kind.Movie -> listOf(MOVIES); Kind.Series -> listOf(SERIES); Kind.Any, Kind.Resume -> listOf(MOVIES, SERIES) }
     val (times, lists, pool) = coroutineScope {
         val t = picked.map { p -> async { p.name to (runCatching { api.time(p.id.takeIf { it != me.id }) }.getOrNull()?.restS) } }
         val l = picked.map { p -> async { p.name to ((runCatching { if (p.id == me.id) api.watchlist() else api.watchlistFor(p.id) }.getOrNull()?.rows.orEmpty()).flatMap { r -> r.items.map { it.id } }.toSet()) } }
-        val c = async { pool(api, kinds, choice.mood) }
+        val c = async { if (choice.kind == Kind.Resume) resumeCards(api) else pool(api, kinds, choice.mood) }
         Triple(t.awaitAll(), l.awaitAll(), c.await())
     }
     val state = timeState(times)
     st.limited = state.restS != null
     if (state.over.isNotEmpty()) { st.message = "Für ${state.over.joinToString(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${if (state.over.size > 1) "sie" else state.over[0]}."; st.phase = Phase.Notice; return }
     val rnd = java.util.Random()
-    st.ranked = pool.filter { fitsTime(it, choice.time, state.restS) && matchesMood(it, choice.mood) }.map { c ->
+    st.ranked = pool.filter { fitsTime(it, choice.time, state.restS) && (choice.kind == Kind.Resume || matchesMood(it, choice.mood)) }.map { c ->
         Pick(c, lists.filter { c.id in it.second }.map { it.first }, !c.played)
     }.sortedByDescending { score(it.card, it.listNames, rnd.nextDouble()) }
     st.picks = moreFor(api, st)
@@ -303,6 +356,10 @@ private suspend fun suggestFor(api: Api, me: Profile, picked: List<Profile>, st:
 /** Die nächsten (bis zu drei) Treffer, die jedes andere gewählte Profil auch sehen darf und noch nicht gesehen hat. */
 private suspend fun moreFor(api: Api, st: KompassState): List<Pick> =
     verify(st.ranked, st.others, st.seen) { who, id -> api.itemFor(who, id)?.played }
+
+/** Serienabend: die angefangenen Serien aus „Weiterschauen“. */
+private suspend fun resumeCards(api: Api): List<Card> =
+    runCatching { api.home() }.getOrNull()?.rows?.firstOrNull { it.id == "weiterschauen" }?.items.orEmpty()
 
 private suspend fun pool(api: Api, kinds: List<String>, mood: Mood): List<Card> {
     val out = LinkedHashMap<String, Card>()

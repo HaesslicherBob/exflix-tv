@@ -8,7 +8,7 @@ import com.haesslicherbob.exflix.data.Card
  * (der Server prüft Freigaben und Kinderfilter je Profil), und die kleinste Restzeit begrenzt die Laufzeit.
  */
 enum class Time(val id: String, val label: String) { Short("kurz", "unter 30 Min."), Medium("mittel", "ca. 90 Min."), Long("lang", "Abendfüllend"), Any("egal", "egal") }
-enum class Kind(val id: String, val label: String) { Movie("film", "Film"), Series("serie", "Serie"), Any("egal", "egal") }
+enum class Kind(val id: String, val label: String) { Movie("film", "Film"), Series("serie", "Serie"), Resume("weiter", "Serienabend"), Any("egal", "egal") }
 /** [genres]: Namensteile (Groß/Klein egal); [before]: nur Titel vor diesem Jahr. */
 enum class Mood(val id: String, val label: String, val genres: List<String> = emptyList(), val before: Int? = null) {
     Easy("locker", "Locker", listOf("komödie", "familie", "animation", "romant", "abenteuer")),
@@ -21,7 +21,7 @@ data class Choice(val time: Time = Time.Medium, val kind: Kind = Kind.Movie, val
 
 /** Passt die Laufzeit? [restS] = kleinste Restzeit der gewählten Profile (null = keine Grenze). Serien: Folgenlänge unbekannt, gelten als passend. */
 fun fitsTime(card: Card, time: Time, restS: Long?): Boolean {
-    if (card.type == "series") return true
+    if (card.type == "series" || card.type == "episode") return true
     val min = card.runtimeMs?.let { it / 60_000.0 } ?: return true
     if (restS != null && min * 60 > restS) return false
     return when (time) { Time.Short -> min <= 35; Time.Medium -> min in 60.0..115.0; Time.Long -> min >= 110; Time.Any -> true }
@@ -66,7 +66,7 @@ suspend fun verify(ranked: List<Pick>, others: List<String>, seen: MutableSet<St
         if (batch.isEmpty()) break
         for (x in batch) {
             seen += x.card.id
-            val res = others.map { check(it, x.card.id) }
+            val res = others.map { check(it, x.card.seriesId ?: x.card.id) }
             if (res.none { it == null }) found += x.copy(unplayedForAll = x.unplayedForAll && res.none { it == true })
         }
     }
@@ -76,3 +76,27 @@ suspend fun verify(ranked: List<Pick>, others: List<String>, seen: MutableSet<St
 /** Helligkeit: "dunkel", "hell" oder "auto" (hell zwischen 8 und 17 Uhr). */
 enum class Brightness(val id: String, val label: String) { Dark("dunkel", "Gedämpft"), Light("hell", "Hell"), Auto("auto", "Nach Uhrzeit") }
 fun isLight(b: Brightness, hour: Int) = b == Brightness.Light || (b == Brightness.Auto && hour in 8..16)
+
+// ---- Serienabend: wie viele Folgen passen in die gewählte Zeit? ----
+fun episodesFit(card: Card, time: Time): Int? {
+    val budget = when (time) { Time.Short -> 30; Time.Medium -> 90; Time.Long -> 150; Time.Any -> return null }
+    val min = card.runtimeMs?.let { it / 60_000.0 } ?: return null
+    return maxOf(1, Math.floor(budget / min).toInt())
+}
+fun episodeReasons(card: Card, time: Time): List<String> = buildList {
+    listOfNotNull(card.subtitle, card.progressText).joinToString(" · ").takeIf { it.isNotEmpty() }?.let(::add)
+    episodesFit(card, time)?.let { add("Zeit für $it ${if (it == 1) "Folge" else "Folgen"}") }
+}
+
+// ---- Abend-Assistent: letzte Wahl je Profil und Wochentag ----
+fun dayKey(profileId: String, weekday: Int) = "kompass_day:$profileId:$weekday"
+fun encodeChoice(c: Choice) = "${c.kind.id}|${c.time.id}|${c.mood.id}"
+fun decodeChoice(text: String?): Choice? {
+    val p = text?.split("|")?.takeIf { it.size == 3 } ?: return null
+    return Choice(Time.entries.firstOrNull { it.id == p[1] } ?: return null, Kind.entries.firstOrNull { it.id == p[0] } ?: return null, Mood.entries.firstOrNull { it.id == p[2] } ?: return null)
+}
+fun choiceText(c: Choice) = "${c.kind.label} · ${c.time.label} · ${c.mood.label}"
+
+// ---- Abstimmung reihum: bei Gleichstand gewinnt der besser bewertete Vorschlag ([order] = Rangfolge) ----
+fun tally(votes: List<String>, order: List<String>): String? =
+    order.sortedWith(compareBy({ -votes.count { v -> v == it } }, { order.indexOf(it) })).firstOrNull()

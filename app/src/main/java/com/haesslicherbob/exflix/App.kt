@@ -96,6 +96,10 @@ class App(context: Context) {
         }
     }
 
+    /** Letzte „Kompass“-Wahl je Profil und Wochentag (Abend-Assistent). */
+    fun kompassDay(key: String): String? = prefs.getString(key, null)
+    fun setKompassDay(key: String, value: String) = prefs.edit { putString(key, value) }
+
     /** Helligkeit des Designs „Kompass“ weiterschalten und merken. */
     fun nextBrightness() {
         val next = com.haesslicherbob.exflix.ui.Design.nextBrightness

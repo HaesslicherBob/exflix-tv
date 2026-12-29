@@ -245,7 +245,7 @@ private fun ProviderDialog(itemId: String, close: (started: Boolean) -> Unit) {
     }
     LaunchedEffect(list, error) { if (list != null || error != null) focusSoon(focus) }
     androidx.compose.ui.window.Dialog({ close(false) }) {
-        Column(Modifier.width(52.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+        Column(Modifier.width(52.u).background(Panel, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
             Heading("Herunterladen von …", size = 2f, lines = 2)
             val providers = list
             if (error != null) Label(error!!, color = TextColor, lines = 3)
@@ -340,7 +340,7 @@ private fun RecommendDialog(itemId: String, name: String, close: () -> Unit) {
     }
     LaunchedEffect(others, error) { if (others != null || error != null) focusSoon(focus) }
     androidx.compose.ui.window.Dialog(close) {
-        Column(Modifier.width(44.u).background(Color(0xFF18181B), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
+        Column(Modifier.width(44.u).background(Panel, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(.6.u)) {
             Heading("„$name“ empfehlen an …", size = 2f, lines = 2)
             val list = others
             if (error != null) Label(error!!, color = TextColor, lines = 3)

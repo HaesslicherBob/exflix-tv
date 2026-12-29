@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +69,7 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         content()
         if (open) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(.18f to Background, .6f to Color.Transparent)))
-        Column(Modifier.width(width).fillMaxHeight().background(if (open) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
+        Column(Modifier.width(width).fillMaxHeight().then(if (evening) Modifier.padding(.8.u, 1.6.u).background(if (open) Panel else SurfaceColor.copy(alpha = .7f), RoundedCornerShape(3.u)) else Modifier).background(if (open) SolidColor(Color.Transparent) else if (evening) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
             .onFocusChanged { open = it.hasFocus }
             .focusProperties { onEnter = { runCatching { current.requestFocus() } } }.focusGroup()
             .padding(.9.u, 2.4.u), Arrangement.spacedBy(.5.u)) {
@@ -87,13 +90,14 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
 @Composable
 private fun Item(text: String, icon: Int, open: Boolean, here: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick, modifier.fillMaxWidth().height(4.u).semantics { contentDescription = text },
-        shape = ClickableSurfaceDefaults.shape(Corner),
+        shape = ClickableSurfaceDefaults.shape(Pill),
         colors = ClickableSurfaceDefaults.colors(Color.Transparent, if (here) TextColor else Muted, Color.White, Color(0xFF111111)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
         Row(Modifier.fillMaxSize().padding(start = 1.4.u), Arrangement.spacedBy(1.5.u), Alignment.CenterVertically) {
             Symbol(icon, 1.9.u)
             if (open) Label(text, size = 1.5f, weight = FontWeight.SemiBold)
         }
-        if (here) Box(Modifier.align(Alignment.CenterStart).width(.3.u).height(2.u).background(Accent))
+        if (here && evening) Box(Modifier.align(Alignment.CenterStart).padding(start = .4.u).size(.6.u).background(Accent, CircleShape))
+        else if (here) Box(Modifier.align(Alignment.CenterStart).width(.3.u).height(2.u).background(Accent))
     }
 }

@@ -90,6 +90,10 @@ object Design {
     var look by mutableStateOf(Look.Klassisch)
     fun parse(id: String?) = Look.entries.firstOrNull { it.id == id } ?: Look.Klassisch
     val next: Look get() = Look.entries[(look.ordinal + 1) % Look.entries.size]
+    private val skins = mutableMapOf<Look, Skin>()
+    /** Meldet die eigene Bedienung eines Designs an; ohne Anmeldung gilt der klassische Aufbau. */
+    fun register(look: Look, skin: Skin) { skins[look] = skin }
+    val skin: Skin get() = skins[look] ?: ClassicSkin
 }
 val evening: Boolean get() = Design.look == Look.Abendlicht
 

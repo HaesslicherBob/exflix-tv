@@ -80,6 +80,7 @@ fun isTelevision(context: android.content.Context): Boolean =
 @Composable
 private fun Current(app: App) {
     val entry = app.stack.last()
+    val skin = com.haesslicherbob.exflix.ui.Design.skin
     BackHandler(app.stack.size > 1) { app.back() }
     // Wer schon selbst steuert, dem wird der Fokus nicht mehr versetzt.
     val watch = Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key != Key.Back) entry.restoreFocus = false; false }
@@ -91,21 +92,21 @@ private fun Current(app: App) {
                 Screen.Device -> DeviceScreen()
                 Screen.Profiles -> ProfileScreen()
                 is Screen.Pin -> PinScreen(s.profile)
-                Screen.Home -> MenuFrame(s) { StartScreen(null) }
-                is Screen.Browse -> MenuFrame(s) { StartScreen(s.kind) }
-                is Screen.Library -> MenuFrame(s) { LibraryScreen(s.kind, s.genre) }
-                Screen.Favorites -> MenuFrame(s) { FavoritesScreen() }
-                Screen.History -> MenuFrame(s) { HistoryScreen() }
-                Screen.Watchlist -> MenuFrame(s) { FavoritesScreen(watchlist = true) }
-                Screen.Wishes -> MenuFrame(s) { WishesScreen() }
-                Screen.HomeLayout -> MenuFrame(s) { HomeLayoutScreen() }
-                Screen.Live -> MenuFrame(s) { LiveScreen() }
+                Screen.Home -> skin.Frame(s) { skin.Start(null) }
+                is Screen.Browse -> skin.Frame(s) { skin.Start(s.kind) }
+                is Screen.Library -> skin.Frame(s) { LibraryScreen(s.kind, s.genre) }
+                Screen.Favorites -> skin.Frame(s) { FavoritesScreen() }
+                Screen.History -> skin.Frame(s) { HistoryScreen() }
+                Screen.Watchlist -> skin.Frame(s) { FavoritesScreen(watchlist = true) }
+                Screen.Wishes -> skin.Frame(s) { WishesScreen() }
+                Screen.HomeLayout -> skin.Frame(s) { HomeLayoutScreen() }
+                Screen.Live -> skin.Frame(s) { LiveScreen() }
                 is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)
-                Screen.Search -> MenuFrame(s) { SearchScreen() }
-                is Screen.Title -> DetailScreen(s.id, s.episode)
+                Screen.Search -> skin.Frame(s) { skin.Search() }
+                is Screen.Title -> skin.Detail(s.id, s.episode)
                 is Screen.Person -> PersonScreen(s.id)
                 is Screen.Update -> UpdateScreen(s.update)
-                is Screen.Player -> PlayerScreen(s.id, s.restart, s.version)
+                is Screen.Player -> skin.Player(s.id, s.restart, s.version)
             }
             }
         }

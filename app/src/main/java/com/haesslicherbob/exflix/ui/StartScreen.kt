@@ -82,6 +82,9 @@ fun StartScreen(kind: String?) {
                 items(home.rows, { it.id }) { r ->
                     TitleRow(r.id, r.title, r.items, onFocus = { wanted = it }) { app.go(Screen.Title(it.id)) }
                 }
+                if (kind == null) item("layout") {
+                    CardRow("layout", null, SafeX) { item("layout-button") { TvButton("Startseite anpassen", Modifier.remembered("layout"), R.drawable.ic_filter, small = true) { app.go(Screen.HomeLayout) } } }
+                }
             }
         }
         if (stale && state.error == null) Label("Wird geladen …", Modifier.align(Alignment.TopEnd).padding(SafeX, 2.4.u), color = Muted)

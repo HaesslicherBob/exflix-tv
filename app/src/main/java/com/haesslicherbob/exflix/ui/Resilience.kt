@@ -39,3 +39,20 @@ internal fun withReason(text: String, hint: PlayHint?): String = hintLine(hint)?
 
 /** Wie dringend der Hinweis ist: „info“ ist unauffällig, alles andere wird hervorgehoben. */
 internal fun hintIsWarning(hint: PlayHint?): Boolean = hint?.text != null && hint.severity != "info"
+
+/** So viele Fehlschläge in Folge (Live-TV), dann gibt die App auf und wartet auf OK, statt den Anbieter endlos anzufragen. */
+internal const val LIVE_RETRY_MAX = 8
+/** Pause vor dem nächsten Versuch im Live-TV: 4, 8, 16, dann 30 s. */
+internal fun liveRetryDelayMs(errors: Int): Long = (4_000L shl (errors - 1).coerceIn(0, 3)).coerceAtMost(30_000)
+/** Nach so langer Zeit im Hintergrund gibt der Player die Sitzung frei (Anbieterplatz, Serverabfragen) und lädt bei der Rückkehr neu. */
+internal const val BACKGROUND_RELEASE_MS = 120_000L
+
+/** Sprungziel beim Spulen; ist die Laufzeit unbekannt (0), gibt es keine obere Grenze (sonst würde es an den Anfang springen). */
+internal fun jumpTarget(fromMs: Long, deltaMs: Long, durationMs: Long): Long {
+    val max = if (durationMs > 0) maxOf(0L, durationMs - 3_000) else Long.MAX_VALUE
+    return (fromMs + deltaMs).coerceIn(0L, max)
+}
+
+/** Der Strom endete weit vor der gemessenen Laufzeit (abgebrochene Sitzung): kein Sprung zur nächsten Folge, sondern neu laden. Nur bei gemessener Laufzeit. */
+internal fun endedEarly(positionMs: Long, durationMs: Long?, measured: Boolean): Boolean =
+    measured && durationMs != null && durationMs > 60_000 && positionMs < durationMs * 85 / 100

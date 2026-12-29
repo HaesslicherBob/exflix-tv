@@ -86,13 +86,32 @@ import kotlinx.coroutines.delay
 // Maße aus SCREENS.md: 1 Einheit = 1/96 der Breite = 10 dp.
 val Number.u: Dp get() = (toFloat() * 10).dp
 
-val Background = Color(0xFF101012)
-val SurfaceColor = Color(0xFF1D1D21)
-val ButtonColor = Color(0xD93C3C44)
-val TextColor = Color(0xFFF4F4F5)
-val Muted = Color(0xFFB3B3BA)
-val Accent = Color(0xFFE5383B)
-val Corner = RoundedCornerShape(5.dp)
+/** Wählbares Aussehen (gilt je Gerät). „Klassisch“ ist das bisherige Design, „Abendlicht“ das neue: Nachtblau, Bernstein, rundere Formen. */
+enum class Look(val id: String, val label: String) { Klassisch("klassisch", "Klassisch"), Abendlicht("abendlicht", "Abendlicht") }
+
+object Design {
+    var look by mutableStateOf(Look.Klassisch)
+    fun parse(id: String?) = Look.entries.firstOrNull { it.id == id } ?: Look.Klassisch
+    val next: Look get() = Look.entries[(look.ordinal + 1) % Look.entries.size]
+    private val skins = mutableMapOf<Look, Skin>()
+    /** Meldet die eigene Bedienung eines Designs an; ohne Anmeldung gilt der klassische Aufbau. */
+    fun register(look: Look, skin: Skin) { skins[look] = skin }
+    val skin: Skin get() = skins[look] ?: ClassicSkin
+}
+val evening: Boolean get() = Design.look == Look.Abendlicht
+
+val Background: Color get() = if (evening) Color(0xFF0A0C14) else Color(0xFF101012)
+val SurfaceColor: Color get() = if (evening) Color(0xFF131726) else Color(0xFF1D1D21)
+val ButtonColor: Color get() = if (evening) Color(0xD91C2236) else Color(0xD93C3C44)
+val TextColor: Color get() = if (evening) Color(0xFFF3F1EC) else Color(0xFFF4F4F5)
+val Muted: Color get() = if (evening) Color(0xFFA3A9BD) else Color(0xFFB3B3BA)
+val Accent: Color get() = if (evening) Color(0xFFFFB454) else Color(0xFFE5383B)
+/** Schrift auf [Accent]-Flächen (Bernstein braucht dunkle Schrift). */
+val OnAccent: Color get() = if (evening) Color(0xFF2A1500) else TextColor
+/** Flächen für Dialoge und Menüs. */
+val Panel: Color get() = if (evening) Color(0xFF10131F) else Panel
+val Pill: RoundedCornerShape get() = RoundedCornerShape(if (evening) 40.dp else 5.dp)
+val Corner: RoundedCornerShape get() = RoundedCornerShape(if (evening) 16.dp else 5.dp)
 val SafeX = 4.8.u
 /** Linker Rand auf Bildschirmen mit Seitenmenü. */
 val MenuX = 8.4.u
@@ -193,7 +212,7 @@ fun TvButton(text: String, modifier: Modifier = Modifier, @DrawableRes icon: Int
              small: Boolean = false, iconOnly: Boolean = false, onClick: () -> Unit) {
     Surface(onClick, modifier.then(if (iconOnly) Modifier.semantics { contentDescription = text } else Modifier),
         shape = ClickableSurfaceDefaults.shape(if (iconOnly) CircleShape else Corner),
-        colors = ClickableSurfaceDefaults.colors(if (primary) Accent else ButtonColor, TextColor, Color.White, Color(0xFF111111), Color.White, Color(0xFF111111)),
+        colors = ClickableSurfaceDefaults.colors(if (primary) Accent else ButtonColor, if (primary) OnAccent else TextColor, Color.White, Color(0xFF111111), Color.White, Color(0xFF111111)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         border = if (selected) Border(BorderStroke(2.dp, Accent), shape = Corner).let { ClickableSurfaceDefaults.border(it, it, it) }
                  else ClickableSurfaceDefaults.border()) {
@@ -243,13 +262,13 @@ fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, p
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Corner))) {
             Picture(if (poster) card.images.poster ?: card.images.card else card.images.card, if (poster) 260 else 400, card.title, Modifier.fillMaxSize())
             val badge = card.badge ?: "Gesehen".takeIf { card.played && card.progress == null }
-            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1f)
+            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(if (evening) CircleShape else RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1.2f, if (evening) Accent else null)
             if ((card.progress ?: 0f) > 0f) Progress(card.progress!!, Modifier.align(Alignment.BottomCenter).padding(.6.u))
         }
         Spacer(Modifier.height(.7.u))
-        Label(card.title, size = 1.2f, color = if (focused) TextColor else Muted)
-        val below = if (text) card.overview else if (poster) card.meta.joinToString(" · ") else card.subtitle ?: card.progressText
-        if (below != null) Label(below, size = 1.1f, color = Muted, lines = if (text) 3 else 1)
+        Label(card.title, size = 1.4f, color = if (focused) TextColor else Muted, weight = FontWeight.SemiBold)
+        val below = if (text) card.overview else if (poster) card.meta.take(2).joinToString(" · ") else card.subtitle ?: card.progressText
+        if (below != null) Label(below, size = if (poster) 1.1f else 1.25f, color = Muted, lines = if (text) 3 else 1)
     }
 }
 
@@ -282,7 +301,7 @@ fun CardRow(id: String, title: String?, left: Dp = MenuX, gap: Dp = 1.1.u, conte
 fun TitleRow(id: String, title: String, cards: List<Card>, left: Dp = MenuX, onFocus: ((Card) -> Unit)? = null, onClick: (Card) -> Unit) =
     CardRow(id, title, left) {
         itemsIndexed(cards, { n, c -> "$n:${c.id}" }) { _, c ->
-            CardView(c, Modifier.remembered("$id:${c.id}"), onFocus = onFocus?.let { { it(c) } }) { onClick(c) }
+            CardView(c, Modifier.remembered("$id:${c.id}"), width = if (evening && id == "weiterschauen") 19.u else CardWidth, onFocus = onFocus?.let { { it(c) } }) { onClick(c) }
         }
     }
 

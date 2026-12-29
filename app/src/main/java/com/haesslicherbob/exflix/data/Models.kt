@@ -130,6 +130,11 @@ interface Title {
     val season: Int, val title: String, val count: Int = 0, val subtitle: String? = null,
     val upcoming: Boolean = false, val extras: Boolean = false, val wish: MissingWish? = null)
 @Serializable data class Missing(val seasons: List<MissingSeason> = emptyList(), val episodes: List<MissingEpisode> = emptyList())
+/** Fehlende Teile der Filmreihe eines Films (TMDB-Sammlung); Wunsch wie bei fehlenden Folgen. */
+@Serializable data class CollectionPart(
+    @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null, val subtitle: String = "",
+    @SerialName("image_path") val imagePath: String? = null, val upcoming: Boolean = false, val wish: MissingWish? = null)
+@Serializable data class Collection(val name: String = "", val available: Int = 0, val parts: List<CollectionPart> = emptyList())
 @Serializable data class MissingWishRequest(@SerialName("profile_id") val profileId: String, val season: Int, val episode: Int? = null)
 
 @Serializable data class ClientCaps(
@@ -163,7 +168,7 @@ interface Title {
 @Serializable data class Playback(
     @SerialName("item_id") val itemId: String, @SerialName("session_id") val sessionId: String,
     val title: String, val subtitle: String? = null, val mode: String, val url: String,
-    @SerialName("start_ms") val startMs: Long, @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("start_ms") val startMs: Long, @SerialName("duration_ms") val durationMs: Long? = null, @SerialName("duration_estimated") val durationEstimated: Boolean = false,
     val versions: List<Version> = emptyList(), @SerialName("audio_tracks") val audioTracks: List<Track> = emptyList(),
     @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null, val intro: Intro? = null, val outro: Outro? = null,
     val trickplay: Trickplay? = null,
@@ -196,7 +201,8 @@ class LiveImage(val bytes: ByteArray, val age: Int)
     val id: String, val number: Int? = null, val name: String, val logo: String? = null, val group: String? = null, val categories: List<String> = emptyList(),
     val now: LiveShow? = null, val next: LiveShow? = null, @SerialName("archive_days") val archiveDays: Int = 0, val favorite: Boolean = false)
 /** [time]: Uhr des Servers in Unix-Sekunden; die Box-Uhr geht oft falsch. */
-@Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null)
+@Serializable data class LiveSlots(val used: Int = 0, val total: Int = 0, val background: Int = 0, val free: Int = 0, val text: String = "")
+@Serializable data class LiveList(val categories: List<String> = emptyList(), val channels: List<LiveChannel> = emptyList(), val time: Double? = null, val slots: LiveSlots? = null)
 @Serializable data class LiveStream(val id: String, val label: String, val disturbed: Boolean = false)
 /** Zustand des laufenden Senders: [state] start, laeuft, wechselt oder wartet; [reason] z. B. „8 s kein Signal“. */
 @Serializable data class LiveStatus(val state: String? = null, val reason: String? = null, val switches: Int = 0, val source: String? = null, val alternatives: List<String> = emptyList())
@@ -204,3 +210,9 @@ class LiveImage(val bytes: ByteArray, val age: Int)
 @Serializable data class LiveFavoritePick(@SerialName("profile_id") val profileId: String, val favorite: Boolean)
 @Serializable data class LiveStreamPick(@SerialName("profile_id") val profileId: String, val stream: String)
 @Serializable data class LiveEpg(val time: Double? = null, val programmes: List<LiveShow> = emptyList())
+
+/** Zeilen der Startseite dieses Profils (auch ausgeblendete) und gespeicherte Filter als eigene Zeilen. */
+@Serializable data class HomeLayoutRow(val id: String, val title: String, val hidden: Boolean = false, val custom: Boolean = false, val kind: String? = null)
+@Serializable data class HomeLayout(val rows: List<HomeLayoutRow> = emptyList())
+@Serializable data class HomeLayoutRequest(@SerialName("profile_id") val profileId: String, val hidden: List<String>)
+@Serializable data class SavedFilterRequest(@SerialName("profile_id") val profileId: String, val name: String, val kind: String, val filters: List<String>, val sort: String)

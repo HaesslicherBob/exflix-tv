@@ -162,11 +162,32 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     /** Übernimmt eine Änderung sofort, speichert sie für das Profil und passt den laufenden Player an. */
     fun configure(new: PlayerCfg) {
         val delayChanged = new.delayMs != cfg.delayMs
+        val nightChanged = new.night != cfg.night
         cfg = new
+        if (nightChanged) applyNight()
         new.save(appContext, app.api.profileId)
         player.setPlaybackSpeed(new.speed)
         // Die Verschiebung steckt in der Adresse der Untertitel: erst nach kurzer Ruhe neu laden, nicht bei jedem Tastendruck.
         if (delayChanged) { delaying?.cancel(); delaying = scope.launch { delay(900); reloadSubtitle() } }
+    }
+    /** Gibt an, ob der Nachtmodus auf diesem Gerät wirkt: null = noch nicht versucht, sonst Ergebnis (Anzeige im Menü). */
+    var nightWorks by mutableStateOf<Boolean?>(null)
+        private set
+    private var night: android.media.audiofx.DynamicsProcessing? = null
+    /** Nachtmodus (Begrenzer mit Verstärkung) über die Audio-Sitzung des Players. Ungeprüft auf echten Boxen; ohne Gerätesupport bleibt alles wie vorher. */
+    fun applyNight() {
+        try {
+            night?.release(); night = null
+            if (!cfg.night) { nightWorks = null; return }
+            val session = player.audioSessionId
+            if (android.os.Build.VERSION.SDK_INT < 28 || session == C.AUDIO_SESSION_ID_UNSET || session == 0) { nightWorks = false; return }
+            val config = android.media.audiofx.DynamicsProcessing.Config.Builder(android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2, false, 0, false, 0, false, 0, true).build()
+            val fx = android.media.audiofx.DynamicsProcessing(0, session, config)
+            val limiter = android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 5f, 250f, 6f, -30f, 8f)
+            for (ch in 0 until 2) fx.setLimiterByChannelIndex(ch, limiter)
+            fx.enabled = true
+            night = fx; nightWorks = true
+        } catch (e: Exception) { night = null; nightWorks = false }
     }
     private fun reloadSubtitle() {
         val i = info ?: return
@@ -178,7 +199,15 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         if (keep.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply { keep.forEach(::addOverride) }.build()
     }
 
-    val duration: Long get() = info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+    /** Länge des Players, aber nur wenn sie zur Angabe des Medienlotsen passt (±10 %): Bei laufender Pufferung ist sie nur der bisher gelesene Teil. */
+    private fun plausibleReal(): Long? {
+        val real = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return null
+        val given = info?.durationMs?.takeIf { it > 0 } ?: return real
+        return real.takeIf { kotlin.math.abs(it - given) <= given / 10 }
+    }
+    /** Länge stimmt: vom Medienlotsen gemessen oder vom Player gelesen und dazu passend (nicht nur die TMDB-Laufzeit in ganzen Minuten). */
+    val durationExact: Boolean get() = (info?.durationMs != null && info?.durationEstimated == false) || (plausibleReal() != null && (info?.mode == "direct" || info?.durationEstimated == true))
+    val duration: Long get() = plausibleReal() ?: info?.durationMs ?: player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
 
     init {
         if (BuildConfig.DEBUG) player.addAnalyticsListener(EventLogger())
@@ -194,11 +223,18 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                 } else if (!isPlaying && started && !player.playWhenReady) report("progress")
             }
 
+            override fun onAudioSessionIdChanged(audioSessionId: Int) { if (cfg.night) applyNight() }
+
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> status = null
                     Player.STATE_BUFFERING -> if (status == null) status = ""
-                    Player.STATE_ENDED -> info?.next?.let { playNext(it.id) } ?: leave()
+                    Player.STATE_ENDED -> {
+                        val i = info
+                        // Der Strom brach weit vor dem Ende ab (tote Sitzung): neu laden statt zur nächsten Folge zu springen.
+                        if (i != null && endedEarly(player.currentPosition, i.durationMs, i.durationEstimated == false) && ++earlyEnds <= retryMax) return reload(player.currentPosition)
+                        i?.next?.let { autoNext(it.id) } ?: leave()
+                    }
                 }
             }
 
@@ -257,6 +293,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     }
 
     private var fails = 0
+    private var earlyEnds = 0
     private var okFrom = 0L
     private var retryMax = 3
 
@@ -386,11 +423,51 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 
     private var nextPressed = false
     /** „Nächste Folge“ per Knopf oder Taste: Der Medienlotse merkt sich die Restlaufzeit und lernt, wann der Abspann beginnt. */
-    fun pressNext() { val n = info?.next ?: return; nextPressed = true; playNext(n.id) }
+    fun pressNext() { val n = info?.next ?: return; nextPressed = true; Autoplay.input(); goNext(n.id) }
+
+    /** „Schaust du noch?“: Grund, solange die Rückfrage zu sehen ist; `askNext` = danach zur nächsten Folge statt weiterspielen. */
+    var ask by mutableStateOf<String?>(null)
+        private set
+    var askNext = false
+        private set
+    /** Wechsel ohne Eingabe (Folgenende, Abspann-Frist): nach mehreren Folgen in Folge oder nach dem Einschlaf-Timer erst nachfragen. */
+    fun autoNext(next: String) {
+        val why = Autoplay.auto(cfg.ask, System.currentTimeMillis()) ?: return goNext(next)
+        player.pause(); askNext = true; ask = why
+    }
+    fun sleepCheck() {
+        if (ask == null && player.isPlaying && Autoplay.sleepExpired(System.currentTimeMillis())) { player.pause(); askNext = false; ask = "Der Einschlaf-Timer ist abgelaufen." }
+    }
+    fun askContinue() {
+        Autoplay.chain = 0; Autoplay.sleepEnd = 0
+        ask = null
+        val n = info?.next
+        if (askNext && n != null) goNext(n.id) else player.play()
+    }
+
+    private var leaving = false
+    /** Nur einmal weiter: schnelles Doppeldrücken, Frist-Ablauf und Folgenende dürfen nicht mehrfach umschalten. */
+    fun goNext(next: String) { if (leaving) return; leaving = true; playNext(next) }
+
+    private var away: Job? = null
+    private var releasedAt: Long? = null
+    /** App im Hintergrund (Home, Standby): pausiert; nach einer Weile wird die Sitzung freigegeben, damit nichts weiter beim Server abfragt. */
+    fun background() {
+        player.pause()
+        away?.cancel()
+        away = scope.launch {
+            delay(BACKGROUND_RELEASE_MS)
+            if (info != null && error == null) { val at = now(); releasedAt = at; resumeAt = at; finish(); status = "Pausiert" }
+        }
+    }
+    fun foreground() {
+        away?.cancel(); away = null
+        releasedAt?.let { releasedAt = null; load(it) }
+    }
 
     private fun report(event: String) {
         val i = info ?: return
-        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 }, nextPressed && event == "stop"),
+        app.api.report(ProgressRequest(i.itemId, app.api.profileId, i.sessionId, event, if (started) player.currentPosition else null, duration.takeIf { it > 0 && (durationExact || player.playbackState == Player.STATE_ENDED) }, nextPressed && event == "stop"),
             { r -> if (event != "stop") scope.launch { showNotice(r.notice); watchTime(r) } })
     }
 
@@ -417,7 +494,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         info = null
         player.stop()
     }
-    fun close() { loading?.cancel(); finish(); player.release() }
+    fun close() { loading?.cancel(); finish(); night?.release(); night = null; player.release() }
 
     fun toggle() { if (player.playWhenReady) player.pause() else player.play() }
 
@@ -435,7 +512,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
     fun jump(direction: Int, fast: Boolean = false) {
         val i = info ?: return
         if (!started) return
-        val to = ((target ?: now()) + direction * stepMs * (if (fast) 3 else 1)).coerceIn(0, maxOf(0, duration - 3_000))
+        val to = jumpTarget(target ?: now(), direction * stepMs * (if (fast) 3 else 1), duration)
         target = to
         position = to
         scrubbing = true
@@ -500,7 +577,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     val scope = rememberCoroutineScope()
     val state = remember { PlayerState(context, app, id, scope, { app.back() }) { app.replace(Screen.Player(it, false)) } }
     DisposableEffect(Unit) { state.start(if (restart) 0 else null, version); onDispose { state.close() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.background() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { state.foreground() }
 
     var visible by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf<String?>(null) } // "tracks", "version"
@@ -513,7 +591,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
     var focusNext by remember { mutableStateOf(play) }
     val info = state.info
     val lead = info?.outro?.leadMs ?: NEXT_BEFORE_END
-    val offerNext = info?.next != null && state.duration > 0 && state.duration - state.position < lead && state.status == null
+    val offerNext = info?.next != null && state.duration > 0 && state.durationExact && state.duration - state.position < lead && state.status == null
     val inIntro = info?.intro?.let { state.position >= it.startMs - 500 && state.position < it.endMs - 1_500 } == true && state.status == null
     val offerSkip = inIntro && !offerNext
     val offerAlt = state.stallAlt != null && state.error == null
@@ -531,8 +609,9 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         val seen = touched
         delay(wait)
         val next = info?.next
-        if (next != null && touched == seen && state.playing && state.error == null && menu == null) app.replace(Screen.Player(next.id, false))
+        if (next != null && touched == seen && state.playing && state.error == null && menu == null) state.autoNext(next.id)
     }
+    LaunchedEffect(Unit) { while (true) { delay(5000); state.sleepCheck() } }   // Einschlaf-Timer
     LaunchedEffect(offerAlt) { if (offerAlt) { menu = null; visible = false } }   // Leiste weg, der Knopf bekommt den Fokus
     LaunchedEffect(visible, menu, state.error, offer) {
         if (state.error != null || menu != null) return@LaunchedEffect
@@ -542,6 +621,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
 
     fun show(target: FocusRequester) { menu = null; focusNext = target; if (visible) scope.launch { focusSoon(target) } else visible = true; touched++ }
     fun onKey(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown) Autoplay.input()
+        if (state.ask != null) { if (event.key == Key.Back) { if (event.type == KeyEventType.KeyUp) app.back(); return true }; return false }   // die Rückfrage bedient sich selbst
         // Selbst behandeln: Compose würde mit „Zurück“ sonst erst den Fokus aus dem Menü nehmen.
         if (event.key == Key.Back) { if (event.type == KeyEventType.KeyUp) back(); return true }
         if (event.type != KeyEventType.KeyDown || state.error != null) return false
@@ -558,10 +639,12 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 touched++
                 if (menu != null) return false
                 val side = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-                if (side != 0 && (!visible && !offer || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
-                if (visible || offer) return false
+                // Der Knopf „Nächste Folge“ / „Intro überspringen“ hält den Fokus, sperrt die Bedienung aber nicht:
+                // Links/Rechts spulen, Hoch/Runter öffnen die Leiste (dann ist der Knopf weg); nur Mitte/OK löst den Knopf aus.
+                if (side != 0 && (!visible || onBar)) { state.jump(side, held); if (!onBar) show(bar); return true }
+                if (visible) return false
                 when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { state.toggle(); show(play) }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (offer) return false; state.toggle(); show(play) }
                     Key.DirectionUp, Key.DirectionDown -> show(play)
                     else -> return false
                 }
@@ -572,7 +655,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
 
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent(::onKey).focusRequester(root).focusable()
         // Tablet: Tippen blendet die Bedienleiste ein und aus (oder schließt ein offenes Menü).
-        .pointerInput(Unit) { detectTapGestures { if (menu != null) { menu = null; focusNext = opener.value } else if (visible) { touched++; visible = false } else show(play) } }) {
+        .pointerInput(Unit) { detectTapGestures { Autoplay.input(); if (menu != null) { menu = null; focusNext = opener.value } else if (visible) { touched++; visible = false } else show(play) } }) {
         AndroidView({ PlayerView(it).apply {
             player = state.player
             useController = false
@@ -600,7 +683,8 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
             }
         }
         NoticeBanner(state, Modifier.align(Alignment.TopCenter))
-        if (offerNext && !visible) {
+        state.ask?.let { why -> StillWatching(why, state.askNext, { state.askContinue() }) { app.back() } }
+        if (offerNext && !visible && state.ask == null) {
             val focus = remember { FocusRequester() }
             TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
                 state.pressNext()
@@ -749,7 +833,7 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
         listOf(Triple("Untertitel", false, null), Triple("Aus", state.subtitle == null) { state.chooseSubtitle(null) }) +
         info.subtitleTracks.map { t -> Triple(t.label, t.index == state.subtitle) { state.chooseSubtitle(t) } }
     val first = entries.indexOfFirst { it.second }.takeIf { it >= 0 } ?: 1
-    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Panel, Corner)
         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
         items(entries.size) { n ->
             val (text, selected, pick) = entries[n]
@@ -783,6 +867,8 @@ fun clock(ms: Long): String {
 @Composable
 private fun BoxScope.SettingsMenu(state: PlayerState, focus: FocusRequester) {
     val c = state.cfg
+    var tick by remember { mutableStateOf(0) }   // Einschlaf-Timer liegt außerhalb von Compose-Zustand
+    val now = System.currentTimeMillis().also { tick }
     val ownText = state.info?.subtitleTracks?.any { it.index == state.subtitle && it.url == null } == true
     val rows: List<Triple<String, String, () -> Unit>> = listOf(
         Triple("Tempo", c.speedText()) { state.configure(c.copy(speed = PlayerCfg.next(PlayerCfg.speeds, c.speed))) },
@@ -793,9 +879,12 @@ private fun BoxScope.SettingsMenu(state: PlayerState, focus: FocusRequester) {
         Triple("Untertitelfarbe", PlayerCfg.colors.find { it.first == c.color }?.second ?: "") { state.configure(c.copy(color = PlayerCfg.next(PlayerCfg.colors.map { it.first }, c.color))) },
         Triple("Untertitelhintergrund", if (c.bg == 0) "Aus" else "${c.bg} %") { state.configure(c.copy(bg = PlayerCfg.next(PlayerCfg.backgrounds, c.bg))) },
         Triple("Untertitelhöhe", if (c.raise == 0) "Unten" else "${c.raise} % höher") { state.configure(c.copy(raise = PlayerCfg.next(PlayerCfg.raises, c.raise))) },
-        Triple("Alles zurücksetzen", "") { state.configure(PlayerCfg()) },
+        Triple("„Schaust du noch?“", c.askText()) { state.configure(c.copy(ask = PlayerCfg.next(PlayerCfg.asks, c.ask))) },
+        Triple("Nachtmodus", when { !c.night -> "Aus"; state.nightWorks == false -> "An, geht hier nicht"; else -> "An" }) { state.configure(c.copy(night = !c.night)) },
+        Triple("Einschlaf-Timer", Autoplay.sleepText(now)) { Autoplay.cycleSleep(System.currentTimeMillis()); tick++ },
+        Triple("Alles zurücksetzen", "") { Autoplay.sleepEnd = 0; state.configure(PlayerCfg()) },
     )
-    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(52.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(52.u).heightIn(max = 34.u).background(Panel, Corner)
         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
         item { Heading("Untertitel und Tempo", Modifier.padding(1.2.u, .8.u)) }
         item { Label("Gilt für dieses Profil auf diesem Gerät." + if (ownText) " Verzögerung wirkt nur bei Untertiteln vom Server." else "", Modifier.padding(1.2.u, 0.dp, 1.2.u, .8.u), color = Muted, lines = 2) }
@@ -806,3 +895,21 @@ private fun BoxScope.SettingsMenu(state: PlayerState, focus: FocusRequester) {
     }
     LaunchedEffect(Unit) { focusSoon(focus) }
 }
+
+
+/** Rückfrage nach mehreren Folgen ohne Eingabe oder nach dem Einschlaf-Timer; ohne Antwort endet die Wiedergabe. */
+@Composable
+private fun BoxScope.StillWatching(why: String, hasNext: Boolean, onContinue: () -> Unit, onEnd: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    var left by remember { mutableStateOf(ASK_WAIT_S) }
+    LaunchedEffect(Unit) { focusSoon(focus); while (left > 0) { delay(1000); left-- }; onEnd() }
+    Column(Modifier.matchParentSize().background(Color(0xE0000000)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Heading("Schaust du noch?", size = 2.2f)
+        Label("$why Die Wiedergabe endet in $left s, wenn nichts gedrückt wird.", Modifier.padding(top = 1.u, bottom = 2.u), color = Muted, lines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
+            TvButton(if (hasNext) "Weiter schauen" else "Weiterspielen", Modifier.focusRequester(focus), R.drawable.ic_play, primary = true) { onContinue() }
+            TvButton("Beenden", Modifier, R.drawable.ic_close) { onEnd() }
+        }
+    }
+}
+private const val ASK_WAIT_S = 30

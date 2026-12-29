@@ -95,6 +95,14 @@ fun KompassScreen() {
     val home = loaded("kompass-home") { app.api.home() }.value
     val api = app.api
 
+    // Wechselt die Ansicht (Fragen, Vorschläge, PIN), liegt der Fokus sofort auf dem passenden Knopf. Sonst springt er ins Seitenmenü.
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(st.phase) {
+        if (first) { first = false; return@LaunchedEffect }
+        val key = when (st.phase) { Phase.Results -> "k:play:${st.picks.firstOrNull()?.card?.id}"; Phase.Ask -> "k:go"; Phase.Notice -> "k:again"; Phase.Pin -> "pin:5"; Phase.Loading -> null }
+        if (key != null) { entry.focusKey = key; entry.restoreFocus = true }
+    }
+
     // Beim Verlassen: per PIN zugeschaltete Profile sperren; die Vorschläge gelten dann nicht mehr (sie würden sonst ohne deren Regeln weitergehen).
     DisposableEffect(Unit) {
         onDispose {

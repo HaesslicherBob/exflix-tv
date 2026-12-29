@@ -56,9 +56,11 @@ fun StartScreen(kind: String?) {
 
     var hero by entry.keep("hero") { mutableStateOf<Card?>(null) } as MutableState<Card?>
     var wanted by remember { mutableStateOf<Card?>(null) }
-    LaunchedEffect(home.hero?.id, genre) { if (hero == null || wanted == null && entry.focusKey == "hero-play") hero = home.hero }
+    // Abendlicht: „Weiter geht's“ steht vorn. Der erste Titel aus „Weiterschauen“ ist der große, schon fokussierte Titel.
+    val first = if (evening && kind == null) home.rows.firstOrNull { it.id == "weiterschauen" }?.items?.firstOrNull() ?: home.hero else home.hero
+    LaunchedEffect(first?.id, genre) { if (hero == null || wanted == null && entry.focusKey == "hero-play") hero = first }
     LaunchedEffect(wanted) { wanted?.let { delay(400); hero = it } }
-    InitialFocus(if (home.hero != null) "hero-play" else "genre:")
+    InitialFocus(if (first != null) "hero-play" else "genre:")
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(hero?.images?.backdrop)
@@ -80,7 +82,9 @@ fun StartScreen(kind: String?) {
                 }
                 home.message?.let { item("message") { Heading(it, Modifier.padding(MenuX, 2.u)) } }
                 items(home.rows, { it.id }) { r ->
-                    TitleRow(r.id, r.title, r.items, onFocus = { wanted = it }) { app.go(Screen.Title(it.id)) }
+                    TitleRow(r.id, r.title, r.items, onFocus = { wanted = it },
+                        // langes OK spielt sofort ab; Serien (ohne gemerkte Folge) öffnen die Seite
+                        onLongClick = { c -> app.go(if (c.type == "series") Screen.Title(c.id) else Screen.Player(c.id, false)) }) { app.go(Screen.Title(it.id)) }
                 }
                 if (kind == null) item("layout") {
                     CardRow("layout", null, SafeX) { item("layout-button") { TvButton("Startseite anpassen", Modifier.remembered("layout"), R.drawable.ic_filter, small = true) { app.go(Screen.HomeLayout) } } }

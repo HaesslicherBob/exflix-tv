@@ -642,7 +642,9 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
                 if (visible) return false
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (offer) return false; state.toggle(); show(play) }
-                    Key.DirectionUp, Key.DirectionDown -> show(play)
+                    Key.DirectionUp, Key.DirectionDown ->
+                        if (evening && info != null && !offer) menu = if (event.key == Key.DirectionDown) "quick" else "next"   // Abendlicht: Auswahl direkt im Bild
+                        else show(play)
                     else -> return false
                 }
             }
@@ -823,6 +825,7 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     if (kind == "settings") return SettingsMenu(state, focus)
+    if (kind == "quick" || kind == "next") return EveningShelf(state, kind, close)
     val entries: List<Triple<String, Boolean, (() -> Unit)?>> = if (kind == "version") {
         listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Version", false, null)) + info.versions.map { v -> Triple(v.note?.let { "${v.label} – $it" } ?: v.label, v.selected) { if (v.available) state.chooseVersion(v.id) else Toast.makeText(context, v.note, Toast.LENGTH_LONG).show() } }
     } else listOf<Triple<String, Boolean, (() -> Unit)?>>(Triple("Ton", false, null)) +

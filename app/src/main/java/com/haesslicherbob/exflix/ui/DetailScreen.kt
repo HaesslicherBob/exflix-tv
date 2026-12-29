@@ -69,7 +69,10 @@ fun DetailScreen(id: String) {
     val state = loaded("item") { app.api.item(id) }
     Content(state) { d ->
         InitialFocus(if (d.playItemId != null) "play" else "favorite")
-        var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId.orEmpty()) } as MutableState<String>
+        // Extras (Staffel 0) stehen als eigene Zeile unter den Folgen, nicht im Umschalter (nur wenn es auch echte Staffeln gibt).
+        val extras = if (d.seasons.size > 1) d.seasons.firstOrNull { it.number == 0 } else null
+        val seasons = if (extras != null) d.seasons.filter { it != extras } else d.seasons
+        var season by entry.keep("season") { mutableStateOf(d.selectedSeasonId?.takeIf { id -> seasons.any { it.id == id } } ?: seasons.firstOrNull()?.id.orEmpty()) } as MutableState<String>
         val similar = loaded("similar") { app.api.similar(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop(d.images.backdrop)
@@ -82,17 +85,19 @@ fun DetailScreen(id: String) {
             } }
             CompositionLocalProvider(LocalBringIntoViewSpec provides spec) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 4.u)) {
                 item("top") { Box(Modifier.onFocusChanged { top = it.hasFocus }) { Top(d) { state.value = it } } }
-                if (d.seasons.isNotEmpty()) {
+                if (seasons.isNotEmpty()) {
                     item("seasons") {
                         CardRow("seasons", null, SafeX, .9.u) {
-                            items(d.seasons, { it.id }) { s ->
+                            items(seasons, { it.id }) { s ->
                                 TvButton(s.title, Modifier.remembered("season:${s.id}"), if (s.played) R.drawable.ic_check else null, selected = s.id == season, small = true) { season = s.id }
                             }
                         }
                     }
                     if (season.isNotEmpty()) item("episodes") { EpisodeRow(d.id, season) }
-                    item("missing") { MissingRows(d.id, d.seasons.firstOrNull { it.id == season }?.number) }
+                    item("missing") { MissingRows(d.id, seasons.firstOrNull { it.id == season }?.number) }
+                    if (extras != null) item("extras") { ExtrasRow(d.id, extras.id) }
                 }
+                if (d.type == "movie") item("collection") { CollectionRow(d.id) }
                 if (d.cast.isNotEmpty()) item("cast") {
                     CardRow("cast", "Besetzung", SafeX, 1.4.u) { items(d.cast, { it.id }) { PersonView(it) { app.go(Screen.Person(it.id)) } } }
                 }
@@ -287,6 +292,19 @@ private fun EpisodeRow(series: String, season: String) {
     CardRow("episodes:$season", null, SafeX) {
         itemsIndexed(list.items, { _, e -> e.id }) { _, e ->
             CardView(e, Modifier.remembered("episode:${e.id}"), width = 18.u, text = true) { app.go(Screen.Player(e.id, false)) }
+        }
+    }
+}
+
+/** Extras (Staffel 0) als eigene Zeile unter den Folgen; leer, wenn es keine gibt. */
+@Composable
+private fun ExtrasRow(series: String, season: String) {
+    val app = LocalApp.current
+    val state = loaded("extras:$season") { app.api.episodes(series, season) }
+    val list = state.value?.items?.takeIf { it.isNotEmpty() } ?: return
+    CardRow("extras:$season", "Extras (${list.size})", SafeX) {
+        itemsIndexed(list, { _, e -> e.id }) { _, e ->
+            CardView(e, Modifier.remembered("extra:${e.id}"), width = 18.u, text = true) { app.go(Screen.Player(e.id, false)) }
         }
     }
 }

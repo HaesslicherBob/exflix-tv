@@ -830,7 +830,7 @@ private fun BoxScope.PlayerMenu(state: PlayerState, kind: String, close: () -> U
         listOf(Triple("Untertitel", false, null), Triple("Aus", state.subtitle == null) { state.chooseSubtitle(null) }) +
         info.subtitleTracks.map { t -> Triple(t.label, t.index == state.subtitle) { state.chooseSubtitle(t) } }
     val first = entries.indexOfFirst { it.second }.takeIf { it >= 0 } ?: 1
-    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(42.u).heightIn(max = 34.u).background(Panel, Corner)
         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
         items(entries.size) { n ->
             val (text, selected, pick) = entries[n]
@@ -881,7 +881,7 @@ private fun BoxScope.SettingsMenu(state: PlayerState, focus: FocusRequester) {
         Triple("Einschlaf-Timer", Autoplay.sleepText(now)) { Autoplay.cycleSleep(System.currentTimeMillis()); tick++ },
         Triple("Alles zurücksetzen", "") { Autoplay.sleepEnd = 0; state.configure(PlayerCfg()) },
     )
-    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(52.u).heightIn(max = 34.u).background(Color(0xFF18181B), Corner)
+    LazyColumn(Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 11.u).width(52.u).heightIn(max = 34.u).background(Panel, Corner)
         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() } }.focusGroup().padding(1.2.u)) {
         item { Heading("Untertitel und Tempo", Modifier.padding(1.2.u, .8.u)) }
         item { Label("Gilt für dieses Profil auf diesem Gerät." + if (ownText) " Verzögerung wirkt nur bei Untertiteln vom Server." else "", Modifier.padding(1.2.u, 0.dp, 1.2.u, .8.u), color = Muted, lines = 2) }

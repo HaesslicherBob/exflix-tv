@@ -220,7 +220,7 @@ private fun SurpriseDialog(kind: String, state: LibraryState, close: () -> Unit)
     }
     LaunchedEffect(card, error) { if (card != null || error != null) focusSoon(focus) }
     Dialog(close) {
-        Column(Modifier.width(60.u).background(Color(0xFF18181B), RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(1.u)) {
+        Column(Modifier.width(60.u).background(Panel, RoundedCornerShape(8.dp)).padding(2.4.u), Arrangement.spacedBy(1.u)) {
             Heading("Überrasch mich", size = 2.2f)
             val c = card
             if (c != null) {
@@ -255,7 +255,7 @@ private fun Drawer(state: LibraryState, kind: String, which: String, close: () -
     val filter = open?.let { o -> state.options.filters.find { it.id == o.id } ?: o }
     BackHandler { if (filter != null) { last = filter.id; open = null } else close() }
     Box(Modifier.fillMaxSize().background(Color(0x8C000000))) {
-        Column(Modifier.align(Alignment.CenterEnd).width(36.u).fillMaxHeight().background(Color(0xFF18181B)).padding(2.u, 2.4.u)
+        Column(Modifier.align(Alignment.CenterEnd).width(36.u).fillMaxHeight().background(Panel).padding(2.u, 2.4.u)
             .focusProperties { onExit = { cancelFocusChange() } }.focusGroup(), Arrangement.spacedBy(1.u)) {
             if (which == "sort") {
                 Heading("Sortieren", size = 2.2f)

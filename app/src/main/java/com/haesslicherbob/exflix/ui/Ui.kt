@@ -240,13 +240,13 @@ fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, p
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Corner))) {
             Picture(if (poster) card.images.poster ?: card.images.card else card.images.card, if (poster) 260 else 400, card.title, Modifier.fillMaxSize())
             val badge = card.badge ?: "Gesehen".takeIf { card.played && card.progress == null }
-            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1f)
+            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1.2f)
             if ((card.progress ?: 0f) > 0f) Progress(card.progress!!, Modifier.align(Alignment.BottomCenter).padding(.6.u))
         }
         Spacer(Modifier.height(.7.u))
-        Label(card.title, size = 1.2f, color = if (focused) TextColor else Muted)
-        val below = if (text) card.overview else if (poster) card.meta.joinToString(" · ") else card.subtitle ?: card.progressText
-        if (below != null) Label(below, size = 1.1f, color = Muted, lines = if (text) 3 else 1)
+        Label(card.title, size = 1.4f, color = if (focused) TextColor else Muted, weight = FontWeight.SemiBold)
+        val below = if (text) card.overview else if (poster) card.meta.take(2).joinToString(" · ") else card.subtitle ?: card.progressText
+        if (below != null) Label(below, size = if (poster) 1.1f else 1.25f, color = Muted, lines = if (text) 3 else 1)
     }
 }
 

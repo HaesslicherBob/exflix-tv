@@ -139,6 +139,14 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
         get("library/$kind/options/$filter", "q" to text, "library_id" to library)
     suspend fun library(kind: String, query: List<Pair<String, String?>>): LibraryPage =
         get("library/$kind", *query.toTypedArray())
+    // Lesezugriffe für ein weiteres, freigeschaltetes Profil („Kompass“ mit mehreren Zuschauern); PIN-Profile antworten 423, solange sie gesperrt sind.
+    /** Verbleibende Fernsehzeit von [who] (Standard: gewähltes Profil); ältere Server ohne `/time` melden keine Grenze. */
+    suspend fun time(who: String? = null): TimeLeft =
+        try { get("time", who = who) } catch (e: ApiError) { if (e.status == 404 || e.status == 405) TimeLeft() else throw e }
+    /** Der Titel, wie [who] ihn sieht; null, wenn [who] ihn nicht sehen darf (404) oder das Profil gesperrt ist (423). */
+    suspend fun itemFor(who: String, id: String): Card? =
+        try { get<Card>("items/$id", who = who) } catch (e: ApiError) { if (e.status == 404 || e.status == 423) null else throw e }
+    suspend fun watchlistFor(who: String): RowList = get("watchlist", who = who)
     suspend fun flag(id: String, flag: String, on: Boolean): Flags = send("PUT", "items/$id/$flag", FlagRequest(profileId, on))
     /** Neueste hinterlegte App-Version; null, wenn der Server keine hat (404) oder das Update nicht kennt. */
     /** Nimmt den Titel aus „Weiterschauen“, ohne ihn als gesehen zu markieren. */
@@ -173,9 +181,9 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
 
     internal val http get() = client
 
-    private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>, profile: Boolean = true): T {
+    private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>, profile: Boolean = true, who: String? = null): T {
         val url = base.newBuilder().addPathSegments("api/v1/$path")
-        if (profile) url.addQueryParameter("profile_id", profileId)
+        if (profile) url.addQueryParameter("profile_id", who ?: profileId)
         for ((key, value) in query) if (value != null) url.addQueryParameter(key, value)
         return decode(call(Request.Builder().url(url.build()).build()))
     }

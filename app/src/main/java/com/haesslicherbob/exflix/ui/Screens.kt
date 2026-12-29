@@ -219,6 +219,7 @@ fun ProfileScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(1.2.u)) {
             TvButton("Server ändern", Modifier.remembered("server"), small = true) { app.go(Screen.Server) }
             TvButton("Design: ${Design.look.label}", Modifier.remembered("design"), small = true) { app.nextDesign() }
+            if (compass) TvButton("Helligkeit: ${Design.brightness.label}", Modifier.remembered("brightness"), small = true) { app.nextBrightness() }
             TvButton("Nach Update suchen", Modifier.remembered("update"), small = true) {
                 if (note == "Suche läuft …") return@TvButton
                 note = "Suche läuft …"

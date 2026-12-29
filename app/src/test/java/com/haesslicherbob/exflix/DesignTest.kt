@@ -20,6 +20,9 @@ class DesignTest {
         assertEquals(Look.Abendlicht, Design.next)
         Design.look = Design.next
         assertNotEquals(classic, Accent)
+        assertEquals(Look.Kompass, Design.next)
+        Design.look = Design.next
+        assertNotEquals(classic, Accent)
         assertEquals(Look.Klassisch, Design.next)
         Design.look = Look.Klassisch
     }

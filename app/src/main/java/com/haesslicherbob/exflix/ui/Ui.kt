@@ -86,13 +86,18 @@ import kotlinx.coroutines.delay
 // Maße aus SCREENS.md: 1 Einheit = 1/96 der Breite = 10 dp.
 val Number.u: Dp get() = (toFloat() * 10).dp
 
-/** Wählbares Aussehen (gilt je Gerät). „Klassisch“ ist das bisherige Design, „Abendlicht“ das neue: Nachtblau, Bernstein, rundere Formen. */
-enum class Look(val id: String, val label: String) { Klassisch("klassisch", "Klassisch"), Abendlicht("abendlicht", "Abendlicht") }
+/** Wählbares Aussehen (gilt je Gerät). „Klassisch“ ist das bisherige Design, „Abendlicht“ Nachtblau mit Bernstein, „Kompass“ fragt zuerst, was man schauen will (gedämpftes Braun, optional hell). */
+enum class Look(val id: String, val label: String) { Klassisch("klassisch", "Klassisch"), Abendlicht("abendlicht", "Abendlicht"), Kompass("kompass", "Kompass") }
 
 object Design {
     var look by mutableStateOf(Look.Klassisch)
+    /** Helligkeit des Designs „Kompass“; die anderen Designs ignorieren sie. */
+    var brightness by mutableStateOf(Brightness.Dark)
+    var hour by mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     fun parse(id: String?) = Look.entries.firstOrNull { it.id == id } ?: Look.Klassisch
+    fun parseBrightness(id: String?) = Brightness.entries.firstOrNull { it.id == id } ?: Brightness.Dark
     val next: Look get() = Look.entries[(look.ordinal + 1) % Look.entries.size]
+    val nextBrightness: Brightness get() = Brightness.entries[(brightness.ordinal + 1) % Brightness.entries.size]
     private val skins = mutableMapOf<Look, Skin>()
     /** Meldet die eigene Bedienung eines Designs an; ohne Anmeldung gilt der klassische Aufbau. */
     fun register(look: Look, skin: Skin) { skins[look] = skin }
@@ -100,19 +105,23 @@ object Design {
     init { register(Look.Abendlicht, EveningSkin) }
 }
 val evening: Boolean get() = Design.look == Look.Abendlicht
+val compass: Boolean get() = Design.look == Look.Kompass
+/** Abgerundete Formen (Abendlicht und Kompass). */
+val soft: Boolean get() = Design.look != Look.Klassisch
+private val compassLight: Boolean get() = compass && isLight(Design.brightness, Design.hour)
 
-val Background: Color get() = if (evening) Color(0xFF0A0C14) else Color(0xFF101012)
-val SurfaceColor: Color get() = if (evening) Color(0xFF131726) else Color(0xFF1D1D21)
-val ButtonColor: Color get() = if (evening) Color(0xD91C2236) else Color(0xD93C3C44)
-val TextColor: Color get() = if (evening) Color(0xFFF3F1EC) else Color(0xFFF4F4F5)
-val Muted: Color get() = if (evening) Color(0xFFA3A9BD) else Color(0xFFB3B3BA)
-val Accent: Color get() = if (evening) Color(0xFFFFB454) else Color(0xFFE5383B)
+val Background: Color get() = when { compassLight -> Color(0xFFF3ECDF); compass -> Color(0xFF1C1611); evening -> Color(0xFF0A0C14); else -> Color(0xFF101012) }
+val SurfaceColor: Color get() = when { compassLight -> Color(0xFFFAF6EE); compass -> Color(0xFF2A211A); evening -> Color(0xFF131726); else -> Color(0xFF1D1D21) }
+val ButtonColor: Color get() = when { compassLight -> Color(0xFFFAF6EE); compass -> Color(0xD93A2E24); evening -> Color(0xD91C2236); else -> Color(0xD93C3C44) }
+val TextColor: Color get() = when { compassLight -> Color(0xFF2A2118); compass -> Color(0xFFEFE4D0); evening -> Color(0xFFF3F1EC); else -> Color(0xFFF4F4F5) }
+val Muted: Color get() = when { compassLight -> Color(0xFF6B5A42); compass -> Color(0xFFB3A38B); evening -> Color(0xFFA3A9BD); else -> Color(0xFFB3B3BA) }
+val Accent: Color get() = when { compassLight -> Color(0xFFD9622B); compass -> Color(0xFFE0773C); evening -> Color(0xFFFFB454); else -> Color(0xFFE5383B) }
 /** Schrift auf [Accent]-Flächen (Bernstein braucht dunkle Schrift). */
-val OnAccent: Color get() = if (evening) Color(0xFF2A1500) else TextColor
+val OnAccent: Color get() = when { compassLight -> Color.White; compass -> Color(0xFF1C1611); evening -> Color(0xFF2A1500); else -> TextColor }
 /** Flächen für Dialoge und Menüs. */
-val Panel: Color get() = if (evening) Color(0xFF10131F) else Panel
-val Pill: RoundedCornerShape get() = RoundedCornerShape(if (evening) 40.dp else 5.dp)
-val Corner: RoundedCornerShape get() = RoundedCornerShape(if (evening) 16.dp else 5.dp)
+val Panel: Color get() = when { compassLight -> Color(0xFFFAF6EE); compass -> Color(0xFF241B14); evening -> Color(0xFF10131F); else -> Color(0xFF1D1D21) }
+val Pill: RoundedCornerShape get() = RoundedCornerShape(if (soft) 40.dp else 5.dp)
+val Corner: RoundedCornerShape get() = RoundedCornerShape(if (soft) 16.dp else 5.dp)
 val SafeX = 4.8.u
 /** Linker Rand auf Bildschirmen mit Seitenmenü. */
 val MenuX: Dp get() = if (evening) SafeX else 8.4.u
@@ -266,7 +275,7 @@ fun CardView(card: Card, modifier: Modifier = Modifier, width: Dp = CardWidth, p
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Corner))) {
             Picture(if (poster) card.images.poster ?: card.images.card else card.images.card, if (poster) 260 else 400, card.title, Modifier.fillMaxSize())
             val badge = card.badge ?: "Gesehen".takeIf { card.played && card.progress == null }
-            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(if (evening) CircleShape else RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1.2f, if (evening) Accent else null)
+            if (badge != null) Label(badge, Modifier.align(Alignment.TopEnd).padding(.6.u).clip(if (soft) CircleShape else RoundedCornerShape(3.dp)).background(Color(0xBF000000)).padding(.6.u, .1.u), 1.2f, if (soft) Accent else null)
             if (expand && focused && card.overview != null) Label(card.overview, Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(1.u, .6.u, 1.u, 1.4.u).fillMaxWidth(), 1.2f, lines = 2)
             if ((card.progress ?: 0f) > 0f) Progress(card.progress!!, Modifier.align(Alignment.BottomCenter).padding(.6.u))
         }

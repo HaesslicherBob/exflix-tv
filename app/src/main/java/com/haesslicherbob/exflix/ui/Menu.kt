@@ -54,8 +54,9 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
     val app = LocalApp.current
     val activity = LocalActivity.current
     val entries = listOf(
-        Entry("Suche", R.drawable.ic_search, Screen.Search), Entry("Start", R.drawable.ic_home, Screen.Home),
+        Entry("Suche", R.drawable.ic_search, Screen.Search), Entry(if (compass) "Kompass" else "Start", R.drawable.ic_home, Screen.Home),
         Entry("Filme", R.drawable.ic_film, Screen.Browse(MOVIES)), Entry("Serien", R.drawable.ic_tv, Screen.Browse(SERIES)),
+        *(if (compass) arrayOf(Entry("Alle Reihen", R.drawable.ic_grid, Screen.Catalog)) else emptyArray()),
         Entry("Live-TV", R.drawable.ic_live, Screen.Live), Entry("Meine Liste", R.drawable.ic_heart, Screen.Favorites),
         Entry("Verlauf", R.drawable.ic_clock, Screen.History), Entry("Wünsche", R.drawable.ic_gift, Screen.Wishes))
     val here = if (screen is Screen.Library) Screen.Browse(screen.kind) else screen
@@ -69,7 +70,7 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         content()
         if (open) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(.18f to Background, .6f to Color.Transparent)))
-        Column(Modifier.width(width).fillMaxHeight().then(if (evening) Modifier.padding(.8.u, 1.6.u).background(if (open) Panel else SurfaceColor.copy(alpha = .7f), RoundedCornerShape(3.u)) else Modifier).background(if (open) SolidColor(Color.Transparent) else if (evening) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
+        Column(Modifier.width(width).fillMaxHeight().then(if (soft) Modifier.padding(.8.u, 1.6.u).background(if (open) Panel else SurfaceColor.copy(alpha = .7f), RoundedCornerShape(3.u)) else Modifier).background(if (open) SolidColor(Color.Transparent) else if (soft) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
             .onFocusChanged { open = it.hasFocus }
             .focusProperties { onEnter = { runCatching { current.requestFocus() } } }.focusGroup()
             .padding(.9.u, 2.4.u), Arrangement.spacedBy(.5.u)) {
@@ -97,7 +98,7 @@ private fun Item(text: String, icon: Int, open: Boolean, here: Boolean, modifier
             Symbol(icon, 1.9.u)
             if (open) Label(text, size = 1.5f, weight = FontWeight.SemiBold)
         }
-        if (here && evening) Box(Modifier.align(Alignment.CenterStart).padding(start = .4.u).size(.6.u).background(Accent, CircleShape))
+        if (here && soft) Box(Modifier.align(Alignment.CenterStart).padding(start = .4.u).size(.6.u).background(Accent, CircleShape))
         else if (here) Box(Modifier.align(Alignment.CenterStart).width(.3.u).height(2.u).background(Accent))
     }
 }

@@ -93,6 +93,7 @@ private fun Current(app: App) {
                 Screen.Profiles -> ProfileScreen()
                 is Screen.Pin -> PinScreen(s.profile)
                 Screen.Home -> skin.Frame(s) { skin.Start(null) }
+                Screen.Catalog -> skin.Frame(s) { com.haesslicherbob.exflix.ui.StartScreen(null) }
                 is Screen.Browse -> skin.Frame(s) { skin.Start(s.kind) }
                 is Screen.Library -> skin.Frame(s) { LibraryScreen(s.kind, s.genre) }
                 Screen.Favorites -> skin.Frame(s) { FavoritesScreen() }

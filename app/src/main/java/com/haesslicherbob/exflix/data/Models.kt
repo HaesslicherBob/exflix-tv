@@ -40,7 +40,8 @@ interface Title {
     @SerialName("progress_text") override val progressText: String? = null,
     val played: Boolean = false, val favorite: Boolean = false, val watchlist: Boolean = false, val badge: String? = null,
     @SerialName("play_label") val playLabel: String = "Abspielen",
-    @SerialName("series_id") val seriesId: String? = null) : Title {
+    @SerialName("series_id") val seriesId: String? = null,
+    val genres: List<String> = emptyList(), @SerialName("runtime_ms") val runtimeMs: Long? = null, val year: Int? = null) : Title {
     /** Folgen öffnen ihre Serie mit dieser Folge vorgewählt, alles andere den Titel selbst. */
     fun screen(): Screen.Title = if (type == "episode" && seriesId != null) Screen.Title(seriesId, id) else Screen.Title(id)
 }
@@ -67,6 +68,9 @@ interface Title {
 @Serializable data class RecommendRequest(
     @SerialName("profile_id") val profileId: String, @SerialName("to_profile_id") val toProfileId: String, val note: String = "")
 @Serializable data class RecommendResult(val ok: Boolean = true, val message: String = "")
+
+/** Verbleibende Fernsehzeit eines Profils in Sekunden; null = keine Grenze (oder ältere Server ohne `/time`). */
+@Serializable data class TimeLeft(@SerialName("rest_s") val restS: Long? = null, val text: String? = null)
 
 @Serializable data class RowList(val rows: List<Row>, val message: String? = null)
 @Serializable data class ItemList(val items: List<Card>, val message: String? = null)

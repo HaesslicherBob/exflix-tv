@@ -22,6 +22,8 @@ sealed interface Screen {
     data object Profiles : Screen
     data class Pin(val profile: Profile) : Screen
     data object Home : Screen
+    /** Die klassischen Reihen der Startseite (im Design „Kompass“ hinter „Alle Reihen“). */
+    data object Catalog : Screen
     data class Browse(val kind: String) : Screen
     data class Library(val kind: String, val genre: String?) : Screen
     data object Favorites : Screen
@@ -81,6 +83,8 @@ class App(context: Context) {
 
     init {
         com.haesslicherbob.exflix.ui.Design.look = com.haesslicherbob.exflix.ui.Design.parse(prefs.getString("design", null))
+        com.haesslicherbob.exflix.ui.Design.register(com.haesslicherbob.exflix.ui.Look.Kompass, com.haesslicherbob.exflix.ui.KompassSkin)
+        com.haesslicherbob.exflix.ui.Design.brightness = com.haesslicherbob.exflix.ui.Design.parseBrightness(prefs.getString("brightness", null))
         profile = prefs.getString("profile", null)?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }
         profile?.let { api.profileId = it.id }
         stack += Entry(if (!prefs.contains("server")) Screen.Server else if (!paired) Screen.Device else if (profile == null) Screen.Profiles else Screen.Home)
@@ -90,6 +94,13 @@ class App(context: Context) {
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.Call.Factory { request -> api.http.newCall(request) } }))
             }.build()
         }
+    }
+
+    /** Helligkeit des Designs „Kompass“ weiterschalten und merken. */
+    fun nextBrightness() {
+        val next = com.haesslicherbob.exflix.ui.Design.nextBrightness
+        com.haesslicherbob.exflix.ui.Design.brightness = next
+        prefs.edit { putString("brightness", next.id) }
     }
 
     /** Nächstes Design wählen und merken. */

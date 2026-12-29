@@ -241,7 +241,7 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
             st.picks.forEachIndexed { i, x ->
                 val c = x.card
                 val big = i == 0
-                val w: Dp = if (big) 31.u else 24.u
+                val w: Dp = if (big) 29.u else 25.u
                 Column(Modifier.width(w).clip(RoundedCornerShape(2.u)).background(SurfaceColor).padding(1.u)) {
                     Picture(c.images.card, 640, c.title, Modifier.fillMaxWidth().height(if (big) 19.u else 11.5.u).clip(Corner))
                     Spacer(Modifier.height(.7.u))
@@ -250,10 +250,11 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
                     Spacer(Modifier.height(.5.u))
                     for (r in (if (c.type == "episode") episodeReasons(c, st.choice.time) else reasons(c, x.listNames, x.unplayedForAll, st.names))) Label("• $r", size = 1.25f, color = Muted)
                     Spacer(Modifier.height(.9.u))
-                    Row(Modifier, Arrangement.spacedBy(.6.u)) {
+                    Row(Modifier, Arrangement.spacedBy(.4.u)) {
                         val movie = c.type == "movie" || c.type == "episode"
                         TvButton(if (c.type == "episode") "Weiterschauen" else if (movie) "Starten" else "Ansehen", Modifier.remembered("k:play:${c.id}"), R.drawable.ic_play, primary = true, small = true) { app.go(if (movie) Screen.Player(c.id, false) else c.screen()) }
                         TvButton("Details", Modifier.remembered("k:info:${c.id}"), R.drawable.ic_info, small = true, iconOnly = true) { app.go(c.screen()) }
+                        TrailerButton(c.seriesId ?: c.id, "k:trailer:${c.id}", small = true, iconOnly = true)
                         TvButton("Merken", Modifier.remembered("k:keep:${c.id}"), R.drawable.ic_heart, small = true, iconOnly = true) {
                             scope.launch { val ok = runCatching { app.api.flag(c.id, "watchlist", true) }.isSuccess; Toast.makeText(context, if (ok) "Auf Meine Liste gesetzt" else "Das hat nicht geklappt", Toast.LENGTH_SHORT).show() }
                         }

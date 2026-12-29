@@ -177,14 +177,14 @@ private fun Top(d: Detail, changed: (Detail) -> Unit) {
 
 /** Trailer (nur wenn der Server sie anbietet): eigener Stream, sonst die YouTube-Seite in der YouTube-App. */
 @Composable
-private fun TrailerButton(itemId: String) {
+fun TrailerButton(itemId: String, key: String = "trailer", small: Boolean = false, iconOnly: Boolean = false) {
     val app = LocalApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { on = runCatching { app.api.status().trailers != "off" }.getOrDefault(false) }
     if (!on) return
-    TvButton("Trailer", Modifier.remembered("trailer"), R.drawable.ic_trailer) {
+    TvButton("Trailer", Modifier.remembered(key), R.drawable.ic_trailer, small = small, iconOnly = iconOnly) {
         scope.launch {
             try {
                 val t = app.api.trailer(itemId)

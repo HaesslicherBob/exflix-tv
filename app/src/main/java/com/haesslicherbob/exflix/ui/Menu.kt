@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -78,11 +80,12 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
                 val name = stringResource(R.string.app_name)
                 if (open) Brand(name) else Brand(name.take(2), 1.8f)
             }
-            Spacer(Modifier.weight(1f))
-            for (e in entries) Item(e.text, e.icon, open, e.screen == here, if (e.screen == here) Modifier.focusRequester(current) else Modifier) {
-                if (e.screen == screen) app.stack.last().restoreFocus = true else app.root(e.screen)
+            // Die Einträge scrollen, wenn sie nicht alle auf den Bildschirm passen; das Profil bleibt unten stehen.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(.4.u)) {
+                for (e in entries) Item(e.text, e.icon, open, e.screen == here, if (e.screen == here) Modifier.focusRequester(current) else Modifier) {
+                    if (e.screen == screen) app.stack.last().restoreFocus = true else app.root(e.screen)
+                }
             }
-            Spacer(Modifier.weight(1f))
             Item(app.profile?.name ?: "Profil", R.drawable.ic_user, open, false) { app.go(Screen.Profiles) }
         }
     }
@@ -90,7 +93,7 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
 
 @Composable
 private fun Item(text: String, icon: Int, open: Boolean, here: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick, modifier.fillMaxWidth().height(4.u).semantics { contentDescription = text },
+    Surface(onClick, modifier.fillMaxWidth().height(3.8.u).semantics { contentDescription = text },
         shape = ClickableSurfaceDefaults.shape(Pill),
         colors = ClickableSurfaceDefaults.colors(Color.Transparent, if (here) TextColor else Muted, Color.White, Color(0xFF111111)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {

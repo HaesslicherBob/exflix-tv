@@ -582,6 +582,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
+    DarkWhilePlaying()
     val app = LocalApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

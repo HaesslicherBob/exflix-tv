@@ -93,6 +93,8 @@ object Design {
     var look by mutableStateOf(Look.Klassisch)
     /** Helligkeit des Designs „Kompass“; die anderen Designs ignorieren sie. */
     var brightness by mutableStateOf(Brightness.Dark)
+    /** Der Player ist immer dunkel: dort gilt auch im hellen Kompass die dunkle Schrift-/Flächenfarbe (sonst dunkel auf schwarz). */
+    var inPlayer by mutableStateOf(false)
     var hour by mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     fun parse(id: String?) = Look.entries.firstOrNull { it.id == id } ?: Look.Klassisch
     fun parseBrightness(id: String?) = Brightness.entries.firstOrNull { it.id == id } ?: Brightness.Dark
@@ -108,7 +110,7 @@ val evening: Boolean get() = Design.look == Look.Abendlicht
 val compass: Boolean get() = Design.look == Look.Kompass
 /** Abgerundete Formen (Abendlicht und Kompass). */
 val soft: Boolean get() = Design.look != Look.Klassisch
-private val compassLight: Boolean get() = compass && isLight(Design.brightness, Design.hour)
+private val compassLight: Boolean get() = compass && !Design.inPlayer && isLight(Design.brightness, Design.hour)
 
 val Background: Color get() = when { compassLight -> Color(0xFFF3ECDF); compass -> Color(0xFF1C1611); evening -> Color(0xFF0A0C14); else -> Color(0xFF101012) }
 val SurfaceColor: Color get() = when { compassLight -> Color(0xFFFAF6EE); compass -> Color(0xFF2A211A); evening -> Color(0xFF131726); else -> Color(0xFF1D1D21) }
@@ -127,10 +129,13 @@ val SafeX = 4.8.u
 val MenuX: Dp get() = if (evening) SafeX else 8.4.u
 val CardWidth = 13.6.u
 
+/** Ohne eigene Vorgabe ist die Inhaltsfarbe reines Schwarz (Standard der TV-Bibliothek) – auf unseren dunklen Flächen unlesbar; dann gilt die Schriftfarbe des Designs. */
+fun readable(c: Color): Color = if (c == Color.Unspecified || c == Color.Black) TextColor else c
+
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Float = 1.4f, color: Color? = null, weight: FontWeight = FontWeight.Normal,
           lines: Int = 1, align: TextAlign = TextAlign.Start) {
-    BasicText(text, modifier, TextStyle(color = color ?: LocalContentColor.current, fontSize = (size * 10).sp, fontWeight = weight,
+    BasicText(text, modifier, TextStyle(color = color ?: readable(LocalContentColor.current), fontSize = (size * 10).sp, fontWeight = weight,
         lineHeight = (size * 13.5f).sp, textAlign = align), maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
@@ -150,7 +155,7 @@ fun Brand(name: String, size: Float = 2f) {
 
 @Composable
 fun Symbol(@DrawableRes icon: Int, size: Dp = 1.7.u) =
-    Image(painterResource(icon), null, Modifier.size(size), colorFilter = ColorFilter.tint(LocalContentColor.current))
+    Image(painterResource(icon), null, Modifier.size(size), colorFilter = ColorFilter.tint(readable(LocalContentColor.current)))
 
 // ---- Fokus -------------------------------------------------------------------
 
@@ -375,4 +380,10 @@ fun <T : Any> Content(state: Loaded<T>, content: @Composable (T) -> Unit) {
             LaunchedEffect(Unit) { requester.requestFocus() }
         }
     }
+}
+
+/** Merkt für die Dauer des Aufrufs, dass ein Vollbild-Player läuft (immer dunkel). */
+@Composable
+fun DarkWhilePlaying() {
+    androidx.compose.runtime.DisposableEffect(Unit) { Design.inPlayer = true; onDispose { Design.inPlayer = false } }
 }

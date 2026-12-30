@@ -344,6 +344,7 @@ internal fun digitOf(key: Key): Int? = when (key) {
 @OptIn(UnstableApi::class)
 @Composable
 fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
+    DarkWhilePlaying()
     val app = LocalApp.current
     val context = LocalContext.current
     val root = remember { FocusRequester() }
@@ -491,9 +492,11 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
                 else if (target != id) { label = true; app.replace(Screen.LivePlayer(target)) }
                 return@onPreviewKeyEvent true
             }
+            Key.DirectionUp -> if (choices.size > 1) { bar = false; pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true; return@onPreviewKeyEvent true }
             else -> {}
         }
         if (info) when (it.key) {
+            Key.DirectionUp -> if (choices.size > 1) { info = false; pick = Math.max(0, choices.indexOfFirst { c -> c.id == streams?.current }); picker = true; return@onPreviewKeyEvent true }
             Key.DirectionLeft -> { infoIndex = Math.max(0, infoIndex - 1); return@onPreviewKeyEvent true }
             Key.DirectionRight -> { infoIndex = Math.min(infoShows.size - 1, infoIndex + 1); return@onPreviewKeyEvent true }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { info = false; return@onPreviewKeyEvent true }
@@ -576,6 +579,7 @@ private fun ChannelBar(order: List<String>, channels: List<LiveChannel>, current
         Row(Modifier.padding(horizontal = SafeX), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
             Heading(if (sel != null) "${sel.number?.let { "$it  " }.orEmpty()}${sel.name}" else "Quelle wählen", size = 1.8f)
             if (sel?.next != null) Label("Danach: ${sel.next.title}", color = Muted, size = 1.3f)
+            if (withSource) Label("▲ Quelle wählen", Modifier.weight(1f), 1.3f, Muted, align = TextAlign.End)
         }
         LazyRow(Modifier.fillMaxWidth(), state, PaddingValues(horizontal = SafeX), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
             itemsIndexed(order, { _, c -> c }) { i, cid ->
@@ -611,7 +615,7 @@ private fun InfoPanel(channel: LiveChannel?, shows: List<LiveShow>, index: Int, 
         Row(horizontalArrangement = Arrangement.spacedBy(1.6.u), verticalAlignment = Alignment.CenterVertically) {
             Heading("${channel?.number?.let { "$it  " }.orEmpty()}${channel?.name.orEmpty()}", size = 2f)
             if (show != null) Label(relativeText(show, now).replaceFirstChar { it.uppercase() }, color = if (isRunning(show, now)) Color(0xFF7BD88F) else Muted)
-            Label("◀ ▶ blättern · Info schließt", Modifier.weight(1f), 1.2f, Muted, align = TextAlign.End)
+            Label("◀ ▶ blättern · ▲ Quelle wählen · Info schließt", Modifier.weight(1f), 1.2f, Muted, align = TextAlign.End)
         }
         if (show == null) Label(if (channel?.now != null) "Programm wird geladen …" else "Für diesen Sender gibt es kein Programm.", color = Muted)
         else {
@@ -622,7 +626,7 @@ private fun InfoPanel(channel: LiveChannel?, shows: List<LiveShow>, index: Int, 
                     Box(Modifier.fillMaxHeight().fillMaxWidth(showProgress(show, now)).background(Accent))
                 }
             }
-            Label(show.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.5f, lines = 4)
+            Label(show.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.5f, TextColor, lines = 4)
         }
     }
 }

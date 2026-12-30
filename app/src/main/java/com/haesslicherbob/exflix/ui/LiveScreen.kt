@@ -185,6 +185,17 @@ fun LiveScreen() {
         // Beim Öffnen steht die Auswahl auf dem ersten Sender, nicht im Suchfeld (sonst geht gleich die Tastatur auf).
         InitialFocus(shown.firstOrNull()?.let { "ch:${it.id}" } ?: "cat:", true)
         val categoryRow = remember { FocusRequester() }
+        // Kanal +/- (Bild hoch/runter): seitenweise springen.
+        val pageRequester = remember { FocusRequester() }
+        var pageTarget by remember { mutableStateOf<String?>(null) }
+        val pageList = entry.keep("list") { LazyListState() }
+        LaunchedEffect(pageTarget) {
+            val id = pageTarget ?: return@LaunchedEffect
+            val idx = shown.indexOfFirst { it.id == id }
+            if (idx >= 0) pageList.scrollToItem(idx)
+            repeat(10) { if (runCatching { pageRequester.requestFocus() }.getOrDefault(false)) { pageTarget = null; return@LaunchedEffect }; delay(50) }
+            pageTarget = null
+        }
         var selected by remember { mutableStateOf<String?>(null) }
         val channel = shown.find { it.id == selected } ?: shown.firstOrNull()
         val cache = remember { mutableMapOf<String, Pair<Long, LiveEpg>>() }
@@ -229,11 +240,21 @@ fun LiveScreen() {
             }
             if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else if (category == FAVORITES) "Noch keine Favoriten: OK lange drücken auf einem Sender." else "Kein Sender passt.", color = Muted)
             Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.4.u)) {
-                LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer(), entry.keep("list") { LazyListState() }, verticalArrangement = Arrangement.spacedBy(.5.u)) {
+                val listState = entry.keep("list") { LazyListState() }
+                LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer().onPreviewKeyEvent { ev ->
+                    val dir = when (ev.key) { Key.ChannelUp, Key.PageUp -> -1; Key.ChannelDown, Key.PageDown -> 1; else -> 0 }
+                    if (dir == 0) return@onPreviewKeyEvent false
+                    if (ev.type == KeyEventType.KeyDown && shown.isNotEmpty()) {
+                        val at = Math.max(0, shown.indexOfFirst { it.id == selected })
+                        val page = Math.max(1, listState.layoutInfo.visibleItemsInfo.size - 1)
+                        pageTarget = shown[(at + dir * page).coerceIn(0, shown.size - 1)].id
+                    }
+                    true
+                }, listState, verticalArrangement = Arrangement.spacedBy(.5.u)) {
                     itemsIndexed(shown, { _, c -> c.id }) { i, c ->
                         Surface({ app.liveOrder = shown.map { it.id }; app.go(Screen.LivePlayer(c.id)) },
                             // Hoch vom ersten Sender führt zu den Kategorien (nicht zur Suche).
-                            Modifier.fillMaxWidth().height(5.2.u).then(if (i == 0 && (all.categories.isNotEmpty() || all.channels.any { it.favorite })) Modifier.focusProperties { up = categoryRow } else Modifier).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
+                            Modifier.fillMaxWidth().height(5.2.u).then(if (c.id == pageTarget) Modifier.focusRequester(pageRequester) else Modifier).then(if (i == 0 && (all.categories.isNotEmpty() || all.channels.any { it.favorite })) Modifier.focusProperties { up = categoryRow } else Modifier).remembered("ch:${c.id}").onFocusChanged { if (it.hasFocus) selected = c.id },
                             onLongClick = { toggleFavorite(c) },
                             shape = ClickableSurfaceDefaults.shape(Corner),
                             colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
@@ -257,7 +278,7 @@ fun LiveScreen() {
                 LazyColumn(Modifier.weight(1.2f).fillMaxHeight().focusGroup().focusProperties { enter = { if (current != null) currentRequester else FocusRequester.Default } },
                     epgState0, verticalArrangement = Arrangement.spacedBy(.3.u)) {
                     if (epgState.isNotEmpty()) item("state") { Label(epgState, color = Muted) }
-                    itemsIndexed(programmes, { _, s -> s.start }) { i, s ->
+                    itemsIndexed(programmes, { i, s -> "${s.start}#$i" }) { i, s ->
                         val past = s.stop <= now
                         Surface({
                             if (channel == null) return@Surface
@@ -304,11 +325,15 @@ private fun LiveShot(channel: LiveChannel, show: LiveShow?) {
     LaunchedEffect(channel.id, show?.start) {
         image = null; note = ""
         delay(300)   // beim Durchblättern nicht jeden Sender abfragen
-        val hit = cache[channel.id]?.takeIf { System.currentTimeMillis() - it.first < 20_000 }
-        val preview = if (hit != null) hit.second else app.api.livePreview(channel.id).also { cache[channel.id] = System.currentTimeMillis() to it }
-        val got = preview ?: show?.takeIf { it.hasImage }?.let { app.api.liveProgrammeImage(channel.id, it.start) }
-        image = got?.let { withContext(Dispatchers.Default) { decodeImage(it.bytes) } }
-        note = if (preview != null) imageAgeText(preview.age) else ""
+        // Netzfehler oder zu wenig Speicher dürfen die App nie beenden: dann bleibt das Senderlogo.
+        try {
+            val hit = cache[channel.id]?.takeIf { System.currentTimeMillis() - it.first < 20_000 }
+            val preview = if (hit != null) hit.second else app.api.livePreview(channel.id).also { cache[channel.id] = System.currentTimeMillis() to it }
+            val got = preview ?: show?.takeIf { it.hasImage }?.let { app.api.liveProgrammeImage(channel.id, it.start) }
+            image = got?.let { withContext(Dispatchers.Default) { decodeImage(it.bytes) } }
+            note = if (preview != null) imageAgeText(preview.age) else ""
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Throwable) { image = null; note = "" }
     }
     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), Alignment.Center) {
         val img = image

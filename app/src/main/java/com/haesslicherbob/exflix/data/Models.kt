@@ -53,6 +53,17 @@ interface Title {
     val hero: Card? = null, val rows: List<Row>, @SerialName("all_label") val allLabel: String? = null,
     val genre: String? = null, val genres: List<String> = emptyList(), val message: String? = null)
 
+/** Geschmack: was das System bisher gelernt hat (Server rechnet, die App zeigt). */
+@Serializable data class TasteState(
+    val known: Int = 0, val ready: Boolean = false, val left: Int = 0, val likes: List<String> = emptyList(), val dislikes: List<String> = emptyList(),
+    val decades: List<String> = emptyList(), val text: String = "", @SerialName("to_rate") val toRate: List<Card> = emptyList())
+@Serializable data class TasteCards(val items: List<Card> = emptyList(), val state: TasteState = TasteState(), val message: String? = null)
+@Serializable data class TasteDuel(val a: Card? = null, val b: Card? = null, val state: TasteState = TasteState(), val message: String? = null)
+@Serializable data class TasteAnswerRequest(@SerialName("profile_id") val profileId: String, val id: String, val answer: String, val source: String)
+@Serializable data class TasteDuelRequest(@SerialName("profile_id") val profileId: String, val a: String, val b: String, val pick: String)
+@Serializable data class TasteScoresRequest(@SerialName("profile_id") val profileId: String, val ids: List<String>)
+@Serializable data class TasteScores(val ready: Boolean = false, val scores: Map<String, Double> = emptyMap())
+
 @Serializable data class Wish(
     val id: Int, val kind: String, @SerialName("tmdb_id") val tmdbId: Int, val title: String, val year: Int? = null, val image: String? = null,
     val status: String, @SerialName("status_text") val statusText: String, val note: String = "", @SerialName("item_id") val itemId: String? = null)
@@ -181,6 +192,8 @@ interface Title {
     val versions: List<Version> = emptyList(), @SerialName("audio_tracks") val audioTracks: List<Track> = emptyList(),
     @SerialName("subtitle_tracks") val subtitleTracks: List<Track> = emptyList(), val next: Card? = null, val intro: Intro? = null, val outro: Outro? = null,
     val trickplay: Trickplay? = null,
+    /** Film: nach dem Ende „Wie war der Film?“ fragen (Geschmack lernen). */
+    val rate: Boolean = false,
     @SerialName("report_interval_ms") val reportIntervalMs: Long = 10_000,
     @SerialName("seek_step_ms") val seekStepMs: Long = 10_000,
     /** Fehlversuche in Folge, nach denen der Player einen Fehler zeigt (vorher fragt er selbst eine neue Sitzung an). */

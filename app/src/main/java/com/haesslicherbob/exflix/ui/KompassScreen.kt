@@ -248,7 +248,7 @@ private fun Results(st: KompassState, me: Profile, onMore: () -> Unit) {
                     Serif(c.title, if (big) 2.6f else 2f)
                     Label((if (c.meta.isNotEmpty()) c.meta.take(3) else listOfNotNull(c.year?.toString())).joinToString(" · "), size = 1.2f, color = Muted)
                     Spacer(Modifier.height(.5.u))
-                    for (r in (if (c.type == "episode") episodeReasons(c, st.choice.time) else reasons(c, x.listNames, x.unplayedForAll, st.names))) Label("• $r", size = 1.25f, color = Muted)
+                    for (r in (if (c.type == "episode") episodeReasons(c, st.choice.time) else reasons(c, x.listNames, x.unplayedForAll, st.names, x.taste.takeIf { it.isNotEmpty() }?.average() ?: 0.0))) Label("• $r", size = 1.25f, color = Muted)
                     Spacer(Modifier.height(.9.u))
                     Row(Modifier, Arrangement.spacedBy(.4.u)) {
                         val movie = c.type == "movie" || c.type == "episode"
@@ -342,13 +342,16 @@ private suspend fun suggestFor(api: Api, me: Profile, picked: List<Profile>, st:
         val c = async { if (choice.kind == Kind.Resume) resumeCards(api) else pool(api, kinds, choice.mood) }
         Triple(t.awaitAll(), l.awaitAll(), c.await())
     }
+    // Gelernter Geschmack je gewähltem Profil; wer noch zu wenig beantwortet hat, zählt nicht mit
+    val keys = pool.map { it.seriesId ?: it.id }.distinct().take(300)
+    val likes = coroutineScope { picked.map { p -> async { runCatching { api.tasteScores(p.id, keys) }.getOrNull()?.takeIf { it.ready } } }.awaitAll().filterNotNull() }
     val state = timeState(times)
     st.limited = state.restS != null
     if (state.over.isNotEmpty()) { st.message = "Für ${state.over.joinToString(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${if (state.over.size > 1) "sie" else state.over[0]}."; st.phase = Phase.Notice; return }
     val rnd = java.util.Random()
     st.ranked = pool.filter { fitsTime(it, choice.time, state.restS) && (choice.kind == Kind.Resume || matchesMood(it, choice.mood)) }.map { c ->
-        Pick(c, lists.filter { c.id in it.second }.map { it.first }, !c.played)
-    }.sortedByDescending { score(it.card, it.listNames, rnd.nextDouble()) }
+        Pick(c, lists.filter { c.id in it.second }.map { it.first }, !c.played, likes.mapNotNull { it.scores[c.seriesId ?: c.id] })
+    }.sortedByDescending { score(it.card, it.listNames, rnd.nextDouble()) + tasteBonus(it.taste) }
     st.picks = moreFor(api, st)
     if (st.picks.isEmpty()) st.message = NOTHING
     st.phase = if (st.picks.isEmpty()) Phase.Notice else Phase.Results

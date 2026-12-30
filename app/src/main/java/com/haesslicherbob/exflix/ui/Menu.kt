@@ -58,7 +58,7 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
         Entry("Filme", R.drawable.ic_film, Screen.Browse(MOVIES)), Entry("Serien", R.drawable.ic_tv, Screen.Browse(SERIES)),
         *(if (compass) arrayOf(Entry("Alle Reihen", R.drawable.ic_grid, Screen.Catalog)) else emptyArray()),
         Entry("Live-TV", R.drawable.ic_live, Screen.Live), Entry("Meine Liste", R.drawable.ic_heart, Screen.Favorites),
-        Entry("Verlauf", R.drawable.ic_clock, Screen.History), Entry("Wünsche", R.drawable.ic_gift, Screen.Wishes))
+        Entry("Verlauf", R.drawable.ic_clock, Screen.History), Entry("Entdecken", R.drawable.ic_dice, Screen.Discover), Entry("Wünsche", R.drawable.ic_gift, Screen.Wishes))
     val here = if (screen is Screen.Library) Screen.Browse(screen.kind) else screen
     var open by remember { mutableStateOf(false) }
     val current = remember { FocusRequester() }

@@ -38,11 +38,18 @@ fun matchesMood(card: Card, mood: Mood): Boolean {
 fun score(card: Card, listNames: List<String>, noise: Double): Double =
     listNames.size * 3 + (if (card.played) -4 else 2) + (if ((card.progress ?: 0f) > 0f) 1 else 0) + noise * 2
 
-fun reasons(card: Card, listNames: List<String>, unplayedForAll: Boolean, names: List<String>): List<String> = buildList {
+/** Geschmack der gewählten Profile (je Profil mit genug Antworten ein Wert von -1 bis +1): das Mittel zählt, wem es klar nicht gefällt, drückt stark. Leer = keine Angabe. */
+fun tasteBonus(values: List<Double>): Double {
+    if (values.isEmpty()) return 0.0
+    return values.average() * 6 - if (values.min() < -0.25) 3 else 0
+}
+
+fun reasons(card: Card, listNames: List<String>, unplayedForAll: Boolean, names: List<String>, taste: Double = 0.0): List<String> = buildList {
     if (listNames.isNotEmpty()) add(if (listNames.size == names.size && names.size > 1) "Steht auf der Liste von euch allen" else "Steht auf der Liste von ${listNames.joinToString(" und ")}")
     if (unplayedForAll) add(if (names.size > 1) "Noch keiner von euch hat es gesehen" else "Noch nicht gesehen")
     if (card.type == "movie" && card.runtimeMs != null) add("Läuft ca. ${Math.round(card.runtimeMs / 60_000.0)} Min.")
     if (card.type == "series") add("Serie: eine Folge zum Probieren")
+    if (taste > 0.12) add(if (names.size > 1) "Passt zum Geschmack von euch" else "Passt zu deinem Geschmack")
     if (card.genres.isNotEmpty()) add(card.genres.take(2).joinToString(", "))
 }
 
@@ -53,7 +60,7 @@ fun timeState(list: List<Pair<String, Long?>>): TimeState {
     return TimeState(known.minOrNull(), list.filter { (it.second ?: 1) <= 0 }.map { it.first })
 }
 
-data class Pick(val card: Card, val listNames: List<String>, val unplayedForAll: Boolean)
+data class Pick(val card: Card, val listNames: List<String>, val unplayedForAll: Boolean, val taste: List<Double> = emptyList())
 
 /**
  * Prüft die nach Punkten geordneten Kandidaten bei allen anderen Profilen ([check]: null = darf es nicht sehen, sonst `gesehen`) und liefert bis zu [n] Treffer.

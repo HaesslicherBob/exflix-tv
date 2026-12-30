@@ -22,6 +22,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.haesslicherbob.exflix.ui.Background
 import com.haesslicherbob.exflix.ui.DetailScreen
 import com.haesslicherbob.exflix.ui.DeviceScreen
+import com.haesslicherbob.exflix.ui.DiscoverScreen
 import com.haesslicherbob.exflix.ui.FavoritesScreen
 import com.haesslicherbob.exflix.ui.HistoryScreen
 import com.haesslicherbob.exflix.ui.HomeLayoutScreen
@@ -100,6 +101,7 @@ private fun Current(app: App) {
                 Screen.History -> skin.Frame(s) { HistoryScreen() }
                 Screen.Watchlist -> skin.Frame(s) { FavoritesScreen(watchlist = true) }
                 Screen.Wishes -> skin.Frame(s) { WishesScreen() }
+                Screen.Discover -> skin.Frame(s) { DiscoverScreen() }
                 Screen.HomeLayout -> skin.Frame(s) { HomeLayoutScreen() }
                 Screen.Live -> skin.Frame(s) { LiveScreen() }
                 is Screen.LivePlayer -> LivePlayerScreen(s.id, s.catchupStart)

@@ -94,6 +94,17 @@ class Api(server: String, client: OkHttpClient = defaultClient, private val toke
     suspend fun hideRecommendation(id: String): Ok = send("DELETE", "items/$id/recommendation?profile_id=$profileId", Empty())
     /** Überrasch mich: ein zufälliger Titel nach den Filtern (404 mit Hinweis, wenn nichts passt). */
     suspend fun surprise(kind: String, query: List<Pair<String, String?>>): Card = get("library/$kind/surprise", *query.toTypedArray())
+    // ---- Geschmack: Wischen, Zweiervergleich, Bewertung nach dem Film ----
+    suspend fun taste(): TasteState = get("taste")
+    suspend fun tasteSwipe(kind: String, exclude: List<String>): TasteCards = fresh { get("taste/swipe", "kind" to kind, "count" to "6", "exclude" to exclude.joinToString(",")) }
+    suspend fun tasteDuel(kind: String, exclude: List<String>): TasteDuel = fresh { get("taste/duel", "kind" to kind, "exclude" to exclude.joinToString(",")) }
+    /** [answer]: love, like, dislike oder never; [source]: swipe, bewertung oder detail. */
+    suspend fun tasteAnswer(id: String, answer: String, source: String): TasteState = send("POST", "taste/answer", TasteAnswerRequest(profileId, id, answer, source))
+    /** [pick]: a, b, both oder none. */
+    suspend fun tasteDuelAnswer(a: String, b: String, pick: String): TasteState = send("POST", "taste/duel", TasteDuelRequest(profileId, a, b, pick))
+    /** Wie gut passen die Titel zum Geschmack eines Profils (-1 bis +1; leer, solange es zu wenig Antworten gibt). */
+    suspend fun tasteScores(who: String, ids: List<String>): TasteScores = send("POST", "taste/scores", TasteScoresRequest(who, ids))
+    suspend fun tasteForget(): TasteState = send("DELETE", "taste?profile_id=$profileId", Empty())
     suspend fun live(): LiveList = get("live")
     /** Gelaufene Sendung aus dem Archiv des Anbieters (MPEG-TS ab Sendungsbeginn, ohne Spulen). */
     fun liveCatchup(id: String, start: Double): String = base.newBuilder().addPathSegments("api/v1/live/$id/catchup")

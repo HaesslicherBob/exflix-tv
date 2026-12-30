@@ -30,6 +30,8 @@ sealed interface Screen {
     data object History : Screen
     data object Watchlist : Screen
     data object Wishes : Screen
+    /** Geschmack lernen: Wischen oder zwei Titel zur Wahl. */
+    data object Discover : Screen
     data object HomeLayout : Screen
     data object Live : Screen
     /** [catchupStart]: Beginn einer Sendung aus dem Archiv (Unix-Sekunden), sonst live. */

@@ -233,7 +233,7 @@ class PlayerState(context: android.content.Context, private val app: App, privat
                         val i = info
                         // Der Strom brach weit vor dem Ende ab (tote Sitzung): neu laden statt zur nächsten Folge zu springen.
                         if (i != null && endedEarly(player.currentPosition, i.durationMs, i.durationEstimated == false) && ++earlyEnds <= retryMax) return reload(player.currentPosition)
-                        i?.next?.let { autoNext(it.id) } ?: leave()
+                        i?.next?.let { autoNext(it.id) } ?: if (i?.rate == true) rateFilm = true else leave()
                     }
                 }
             }
@@ -420,6 +420,16 @@ class PlayerState(context: android.content.Context, private val app: App, privat
         error = full
     }
     fun retry() = load(resumeAt)
+
+    /** Film zu Ende: „Wie war der Film?“ Die Antwort lehrt das System den Geschmack (Server: `rate`). */
+    var rateFilm by mutableStateOf(false)
+        private set
+    fun rate(answer: String?) {
+        rateFilm = false
+        val id = info?.itemId
+        if (answer != null && id != null) scope.launch { runCatching { app.api.tasteAnswer(id, answer, "bewertung") } }
+        leave()
+    }
 
     private var nextPressed = false
     /** „Nächste Folge“ per Knopf oder Taste: Der Medienlotse merkt sich die Restlaufzeit und lernt, wann der Abspann beginnt. */
@@ -686,6 +696,7 @@ fun PlayerScreen(id: String, restart: Boolean, version: String? = null) {
         }
         NoticeBanner(state, Modifier.align(Alignment.TopCenter))
         state.ask?.let { why -> StillWatching(why, state.askNext, { state.askContinue() }) { app.back() } }
+        if (state.rateFilm) RateFilm(state.info?.title.orEmpty()) { state.rate(it) }
         if (offerNext && !visible && state.ask == null) {
             val focus = remember { FocusRequester() }
             TvButton("Nächste Folge", Modifier.align(Alignment.BottomEnd).padding(SafeX, 4.u).focusRequester(focus), R.drawable.ic_next, primary = true) {
@@ -916,3 +927,22 @@ private fun BoxScope.StillWatching(why: String, hasNext: Boolean, onContinue: ()
     }
 }
 private const val ASK_WAIT_S = 30
+private const val RATE_WAIT_S = 25
+
+/** Nach dem Film: Super, Gut, Nicht gut oder später. Ohne Antwort geht es nach [RATE_WAIT_S] Sekunden zurück. */
+@Composable
+private fun BoxScope.RateFilm(title: String, onAnswer: (String?) -> Unit) {
+    val focus = remember { FocusRequester() }
+    var left by remember { mutableStateOf(RATE_WAIT_S) }
+    LaunchedEffect(Unit) { focusSoon(focus); while (left > 0) { delay(1000); left-- }; onAnswer(null) }
+    Column(Modifier.matchParentSize().background(Color(0xE0000000)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Heading("Wie war „$title“?", size = 2.2f, lines = 2)
+        Label("Das hilft, bessere Vorschläge zu machen. Ohne Antwort geht es in $left s zurück.", Modifier.padding(top = 1.u, bottom = 2.u), color = Muted, lines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(1.u)) {
+            TvButton("Super", Modifier.focusRequester(focus), R.drawable.ic_heart, primary = true) { onAnswer("love") }
+            TvButton("Gut", Modifier, R.drawable.ic_check) { onAnswer("like") }
+            TvButton("Nicht gut", Modifier, R.drawable.ic_close) { onAnswer("dislike") }
+            TvButton("Später", Modifier, R.drawable.ic_next) { onAnswer(null) }
+        }
+    }
+}

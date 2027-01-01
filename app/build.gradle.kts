@@ -15,8 +15,8 @@ android {
         applicationId = "com.haesslicherbob.exflix"
         minSdk = 23
         targetSdk = 35
-        versionCode = 33
-        versionName = "2.7.3"
+        versionCode = 34
+        versionName = "2.7.4"
         buildConfigField("String", "DEFAULT_SERVER", "\"http://192.168.1.110:8090\"")
     }
 

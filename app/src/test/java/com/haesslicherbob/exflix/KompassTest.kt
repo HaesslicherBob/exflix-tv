@@ -16,6 +16,8 @@ import com.haesslicherbob.exflix.ui.Pick
 import com.haesslicherbob.exflix.ui.Time
 import com.haesslicherbob.exflix.ui.fitsTime
 import com.haesslicherbob.exflix.ui.isLight
+import com.haesslicherbob.exflix.ui.matchesGenres
+import com.haesslicherbob.exflix.ui.cycleGenre
 import com.haesslicherbob.exflix.ui.matchesMood
 import com.haesslicherbob.exflix.ui.reasons
 import com.haesslicherbob.exflix.ui.score
@@ -100,6 +102,21 @@ class KompassTest {
         val asked = mutableListOf<String>()
         verify(listOf(Pick(ep, emptyList(), true)), listOf("k"), mutableSetOf(), 1) { _, id -> asked += id; false }
         assertEquals(listOf("s1"), asked)
+    }
+
+    @Test fun genre_regeln() {
+        val krimi = movie("a", 90, listOf("Krimi", "Komödie"))
+        assertTrue(matchesGenres(krimi, Choice(must = setOf("krimi"))))
+        assertFalse(matchesGenres(krimi, Choice(must = setOf("Krimi", "Horror"))))
+        assertFalse(matchesGenres(krimi, Choice(never = setOf("komödie"))))
+        assertTrue(matchesGenres(movie("b", 90, emptyList()), Choice(never = setOf("Horror"))))
+        assertFalse(matchesGenres(movie("b", 90, emptyList()), Choice(must = setOf("Krimi"))))
+        var c = cycleGenre(Choice(), "Krimi"); assertEquals(setOf("Krimi"), c.must)
+        c = cycleGenre(c, "Krimi"); assertEquals(emptySet<String>(), c.must); assertEquals(setOf("Krimi"), c.never)
+        c = cycleGenre(c, "Krimi"); assertTrue(c.must.isEmpty() && c.never.isEmpty())
+        val r = Choice(Time.Long, Kind.Movie, Mood.Any, setOf("Krimi", "Drama"), setOf("Horror"))
+        assertEquals(r, decodeChoice(encodeChoice(r)))
+        assertEquals("Film · Abendfüllend · Überrasch uns · mit Krimi + Drama · ohne Horror", choiceText(r))
     }
 
     @Test fun abend_assistent_merkt_wahl() {

@@ -17,7 +17,22 @@ enum class Mood(val id: String, val label: String, val genres: List<String> = em
     Classic("frueher", "Wie früher", before = 2000),
     Any("egal", "Überrasch uns"),
 }
-data class Choice(val time: Time = Time.Medium, val kind: Kind = Kind.Movie, val mood: Mood = Mood.Any)
+/** [must]: der Titel muss ALLE diese Genres haben; [never]: er darf KEINES davon haben (Groß/Klein egal). */
+data class Choice(val time: Time = Time.Medium, val kind: Kind = Kind.Movie, val mood: Mood = Mood.Any, val must: Set<String> = emptySet(), val never: Set<String> = emptySet())
+
+fun matchesGenres(card: Card, choice: Choice): Boolean {
+    val have = card.genres.map { it.lowercase() }.toSet()
+    return choice.must.all { it.lowercase() in have } && choice.never.none { it.lowercase() in have }
+}
+/** Ein Genre reihum schalten: egal -> muss enthalten sein -> auf keinen Fall -> egal. Nie zugleich in beiden Listen. */
+fun cycleGenre(c: Choice, genre: String): Choice = when (genre) {
+    in c.must -> c.copy(must = c.must - genre, never = c.never + genre)
+    in c.never -> c.copy(never = c.never - genre)
+    else -> c.copy(must = c.must + genre)
+}
+fun genreRuleText(c: Choice): String? = listOfNotNull(
+    c.must.takeIf { it.isNotEmpty() }?.let { "mit ${it.joinToString(" + ")}" },
+    c.never.takeIf { it.isNotEmpty() }?.let { "ohne ${it.joinToString(", ")}" }).joinToString(" · ").ifEmpty { null }
 
 /** Passt die Laufzeit? [restS] = kleinste Restzeit der gewählten Profile (null = keine Grenze). Serien: Folgenlänge unbekannt, gelten als passend. */
 fun fitsTime(card: Card, time: Time, restS: Long?): Boolean {
@@ -97,12 +112,13 @@ fun episodeReasons(card: Card, time: Time): List<String> = buildList {
 
 // ---- Abend-Assistent: letzte Wahl je Profil und Wochentag ----
 fun dayKey(profileId: String, weekday: Int) = "kompass_day:$profileId:$weekday"
-fun encodeChoice(c: Choice) = "${c.kind.id}|${c.time.id}|${c.mood.id}"
+fun encodeChoice(c: Choice) = "${c.kind.id}|${c.time.id}|${c.mood.id}" + if (c.must.isEmpty() && c.never.isEmpty()) "" else "|${c.must.joinToString(";")}|${c.never.joinToString(";")}"
 fun decodeChoice(text: String?): Choice? {
-    val p = text?.split("|")?.takeIf { it.size == 3 } ?: return null
-    return Choice(Time.entries.firstOrNull { it.id == p[1] } ?: return null, Kind.entries.firstOrNull { it.id == p[0] } ?: return null, Mood.entries.firstOrNull { it.id == p[2] } ?: return null)
+    val p = text?.split("|")?.takeIf { it.size == 3 || it.size == 5 } ?: return null
+    fun set(i: Int) = p.getOrNull(i).orEmpty().split(";").filter { it.isNotBlank() }.toSet()
+    return Choice(Time.entries.firstOrNull { it.id == p[1] } ?: return null, Kind.entries.firstOrNull { it.id == p[0] } ?: return null, Mood.entries.firstOrNull { it.id == p[2] } ?: return null, set(3), set(4))
 }
-fun choiceText(c: Choice) = "${c.kind.label} · ${c.time.label} · ${c.mood.label}"
+fun choiceText(c: Choice) = "${c.kind.label} · ${c.time.label} · ${c.mood.label}" + (genreRuleText(c)?.let { " · $it" } ?: "")
 
 // ---- Abstimmung reihum: bei Gleichstand gewinnt der besser bewertete Vorschlag ([order] = Rangfolge) ----
 fun tally(votes: List<String>, order: List<String>): String? =

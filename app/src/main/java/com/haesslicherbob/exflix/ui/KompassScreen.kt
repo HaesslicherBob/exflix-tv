@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -64,12 +65,13 @@ object KompassSkin : Skin {
     @Composable override fun Start(kind: String?) = if (kind == null) KompassScreen() else StartScreen(kind)
 }
 
-enum class Phase { Ask, Pin, Loading, Results, Notice, Vote }
+enum class Phase { Ask, Genres, Pin, Loading, Results, Notice, Vote }
 
 /** Zustand des Fragebogens; bleibt im Stapel liegen, damit „Zurück“ aus der Detailseite die Vorschläge wieder zeigt. */
 class KompassState {
     var choice by mutableStateOf(Choice())
     var who by mutableStateOf<Set<String>>(emptySet())
+    var genreNames by mutableStateOf<List<String>>(emptyList())
     var phase by mutableStateOf(Phase.Ask)
     var picks by mutableStateOf<List<Pick>>(emptyList())
     var message by mutableStateOf("")
@@ -96,12 +98,16 @@ fun KompassScreen() {
     val profiles = loaded("kompass-profiles") { app.api.profiles() }.value.orEmpty().ifEmpty { listOf(me) }
     val home = loaded("kompass-home") { app.api.home() }.value
     val api = app.api
+    // Alle Genres des Katalogs (Filme + Serien) für die Genre-Regeln
+    LaunchedEffect(Unit) {
+        if (st.genreNames.isEmpty()) st.genreNames = listOf(MOVIES, SERIES).flatMap { k -> runCatching { api.options(k, null) }.getOrNull()?.filters?.firstOrNull { it.id == "genre" }?.options.orEmpty().map { it.label } }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
 
     // Wechselt die Ansicht (Fragen, Vorschläge, PIN), liegt der Fokus sofort auf dem passenden Knopf. Sonst springt er ins Seitenmenü.
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(st.phase, st.voteIdx) {
         if (first) { first = false; return@LaunchedEffect }
-        val key = when (st.phase) { Phase.Results -> "k:play:${st.picks.firstOrNull()?.card?.id}"; Phase.Ask -> "k:go"; Phase.Notice -> "k:again"; Phase.Pin -> "pin:5"; Phase.Vote -> "k:v:${st.voteIdx}:0"; Phase.Loading -> null }
+        val key = when (st.phase) { Phase.Results -> "k:play:${st.picks.firstOrNull()?.card?.id}"; Phase.Ask -> "k:go"; Phase.Genres -> "k:g:0"; Phase.Notice -> "k:again"; Phase.Pin -> "pin:5"; Phase.Vote -> "k:v:${st.voteIdx}:0"; Phase.Loading -> null }
         if (key != null) { entry.focusKey = key; entry.restoreFocus = true }
     }
 
@@ -146,6 +152,7 @@ fun KompassScreen() {
                 InitialFocus("k:again")
             }
             Phase.Vote -> Vote(st)
+            Phase.Genres -> GenreRules(st)
             Phase.Results -> Results(st, me, onMore = {
                 st.heading = null
                 st.phase = Phase.Loading
@@ -156,7 +163,7 @@ fun KompassScreen() {
     }
 }
 
-private const val NOTHING = "Für diese Auswahl gibt es nichts, das für alle passt. Lockert Zeit oder Stimmung, oder nehmt ein Profil heraus."
+private const val NOTHING = "Für diese Auswahl gibt es nichts, das für alle passt. Lockert Zeit, Stimmung oder Genre-Regeln, oder nehmt ein Profil heraus."
 
 @Composable
 private fun Serif(text: String, size: Float, modifier: Modifier = Modifier) =
@@ -205,7 +212,9 @@ private fun Ask(st: KompassState, me: Profile, profiles: List<Profile>, resume: 
         Section("Wie viel Zeit?")
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(.9.u)) { for (t in Time.entries) Chip(t.label, st.choice.time == t, Modifier.remembered("k:time:${t.id}")) { st.choice = st.choice.copy(time = t) } }
         Section("Stimmung")
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(.9.u)) { for (m in Mood.entries) Chip(m.label, st.choice.mood == m, Modifier.remembered("k:mood:${m.id}")) { st.choice = st.choice.copy(mood = m) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(.9.u)) { for (m in Mood.entries) Chip(m.label, st.choice.mood == m, Modifier.remembered("k:mood:${m.id}")) { st.choice = st.choice.copy(mood = m) }
+            if (st.genreNames.isNotEmpty()) TvButton(genreRuleText(st.choice)?.let { "Genre: $it" } ?: "Genre-Regeln", Modifier.remembered("k:genres"), R.drawable.ic_filter, small = true, selected = genreRuleText(st.choice) != null) { st.phase = Phase.Genres }
+        }
         Spacer(Modifier.height(1.8.u))
         Row(Modifier, Arrangement.spacedBy(1.u), Alignment.CenterVertically) {
             TvButton("Vorschläge zeigen", Modifier.remembered("k:go"), R.drawable.ic_play, primary = true, onClick = onSuggest)
@@ -213,6 +222,26 @@ private fun Ask(st: KompassState, me: Profile, profiles: List<Profile>, resume: 
                 TvButton("Wie letzten $day: ${choiceText(c)}", Modifier.remembered("k:day"), R.drawable.ic_clock, small = true) { onDay(c) }
             }
             if (resume != null) TvButton("Weiter: ${resume.title}${resume.subtitle?.let { " · $it" } ?: ""}", Modifier.remembered("k:resume"), R.drawable.ic_play, small = true) { app.go(resume.screen()) }
+        }
+    }
+}
+
+/** Genre-Regeln: jedes Genre reihum schalten (egal, muss enthalten sein, auf keinen Fall). */
+@Composable
+private fun GenreRules(st: KompassState) {
+    InitialFocus("k:g:0")
+    Column(Modifier.fillMaxSize().padding(MenuX, 2.8.u, SafeX, 0.dp)) {
+        Serif("Genre-Regeln", 3.6f)
+        Label("OK schaltet reihum: egal, „+“ muss enthalten sein (alle gewählten), „−“ auf keinen Fall.", color = Muted, size = 1.4f, lines = 2)
+        Spacer(Modifier.height(1.u))
+        TvButton("Fertig", Modifier.remembered("k:g:done"), R.drawable.ic_back, primary = true) { st.phase = Phase.Ask }
+        Spacer(Modifier.height(1.u))
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(4), Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(.9.u), verticalArrangement = Arrangement.spacedBy(.9.u)) {
+            itemsIndexed(st.genreNames) { i, g ->
+                val mark = if (g in st.choice.must) "+ " else if (g in st.choice.never) "− " else ""
+                Chip(mark + g, g in st.choice.must || g in st.choice.never, Modifier.remembered("k:g:$i")) { st.choice = cycleGenre(st.choice, g) }
+            }
         }
     }
 }
@@ -339,7 +368,7 @@ private suspend fun suggestFor(api: Api, me: Profile, picked: List<Profile>, st:
     val (times, lists, pool) = coroutineScope {
         val t = picked.map { p -> async { p.name to (runCatching { api.time(p.id.takeIf { it != me.id }) }.getOrNull()?.restS) } }
         val l = picked.map { p -> async { p.name to ((runCatching { if (p.id == me.id) api.watchlist() else api.watchlistFor(p.id) }.getOrNull()?.rows.orEmpty()).flatMap { r -> r.items.map { it.id } }.toSet()) } }
-        val c = async { if (choice.kind == Kind.Resume) resumeCards(api) else pool(api, kinds, choice.mood) }
+        val c = async { if (choice.kind == Kind.Resume) resumeCards(api) else pool(api, kinds, choice) }
         Triple(t.awaitAll(), l.awaitAll(), c.await())
     }
     // Gelernter Geschmack je gewähltem Profil; wer noch zu wenig beantwortet hat, zählt nicht mit
@@ -349,7 +378,7 @@ private suspend fun suggestFor(api: Api, me: Profile, picked: List<Profile>, st:
     st.limited = state.restS != null
     if (state.over.isNotEmpty()) { st.message = "Für ${state.over.joinToString(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${if (state.over.size > 1) "sie" else state.over[0]}."; st.phase = Phase.Notice; return }
     val rnd = java.util.Random()
-    st.ranked = pool.filter { fitsTime(it, choice.time, state.restS) && (choice.kind == Kind.Resume || matchesMood(it, choice.mood)) }.map { c ->
+    st.ranked = pool.filter { fitsTime(it, choice.time, state.restS) && (choice.kind == Kind.Resume || (matchesGenres(it, choice) && matchesMood(it, choice.mood))) }.map { c ->
         Pick(c, lists.filter { c.id in it.second }.map { it.first }, !c.played, likes.mapNotNull { it.scores[c.seriesId ?: c.id] })
     }.sortedByDescending { score(it.card, it.listNames, rnd.nextDouble()) + tasteBonus(it.taste) }
     st.picks = moreFor(api, st)
@@ -365,12 +394,15 @@ private suspend fun moreFor(api: Api, st: KompassState): List<Pick> =
 private suspend fun resumeCards(api: Api): List<Card> =
     runCatching { api.home() }.getOrNull()?.rows?.firstOrNull { it.id == "weiterschauen" }?.items.orEmpty()
 
-private suspend fun pool(api: Api, kinds: List<String>, mood: Mood): List<Card> {
+private suspend fun pool(api: Api, kinds: List<String>, choice: Choice): List<Card> {
+    val mood = choice.mood
     val out = LinkedHashMap<String, Card>()
     for (kind in kinds) {
         val genre = runCatching { api.options(kind, null) }.getOrNull()?.filters?.firstOrNull { it.id == "genre" }?.options.orEmpty()
-        val ids = genre.filter { g -> mood.genres.any { g.label.lowercase().contains(it) } }.take(4)
-        val queries = if (ids.isNotEmpty()) ids.map { 40 to "genre:${it.id}" } else listOf((if (mood.before != null) 200 else 80) to null)
+        val wanted = genre.filter { g -> choice.must.any { it.equals(g.label, true) } }
+        if (choice.must.isNotEmpty() && wanted.isEmpty()) continue          // dieses Genre gibt es in dieser Art nicht
+        val ids = if (choice.must.isNotEmpty()) wanted.take(2) else genre.filter { g -> mood.genres.any { g.label.lowercase().contains(it) } }.take(4)
+        val queries = if (ids.isNotEmpty()) ids.map { (if (choice.must.isNotEmpty()) 120 else 40) to "genre:${it.id}" } else listOf((if (mood.before != null) 200 else 80) to null)
         for ((limit, f) in queries) {
             val q = buildList<Pair<String, String?>> { add("sort" to "random"); add("limit" to limit.toString()); if (f != null) add("f" to f) }
             runCatching { api.library(kind, q) }.getOrNull()?.items?.forEach { out.putIfAbsent(it.id, it) }

@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -181,7 +184,7 @@ fun LiveScreen() {
         LaunchedEffect(tick) {
             if (all.channels.any { it.now != null && it.now.stop <= now }) runCatching { app.api.live() }.onSuccess { fresh = it; app.live = it }
         }
-        val shown = filterChannels(all, category, text)
+        val shown = remember(all, category, text) { filterChannels(all, category, text) }
         // Beim Öffnen steht die Auswahl auf dem ersten Sender, nicht im Suchfeld (sonst geht gleich die Tastatur auf).
         InitialFocus(shown.firstOrNull()?.let { "ch:${it.id}" } ?: "cat:", true)
         val categoryRow = remember { FocusRequester() }
@@ -196,28 +199,8 @@ fun LiveScreen() {
             repeat(10) { if (runCatching { pageRequester.requestFocus() }.getOrDefault(false)) { pageTarget = null; return@LaunchedEffect }; delay(50) }
             pageTarget = null
         }
-        var selected by remember { mutableStateOf<String?>(null) }
-        val channel = shown.find { it.id == selected } ?: shown.firstOrNull()
-        val cache = remember { mutableMapOf<String, Pair<Long, LiveEpg>>() }
-        var epg by remember { mutableStateOf<LiveEpg?>(null) }
-        var epgState by remember { mutableStateOf("") }
-        LaunchedEffect(channel?.id) {
-            val id = channel?.id ?: return@LaunchedEffect
-            val hit = cache[id]?.takeIf { System.currentTimeMillis() - it.first < 60_000 }
-            if (hit != null) { epg = hit.second; epgState = ""; return@LaunchedEffect }
-            epg = null; epgState = "Programm wird geladen …"
-            delay(250)   // beim Durchblättern nicht jeden Sender abfragen
-            runCatching { app.api.liveEpg(id) }
-                .onSuccess { cache[id] = System.currentTimeMillis() to it; epg = it; epgState = if (it.programmes.isEmpty()) "Für diesen Sender gibt es kein Programm." else "" }
-                .onFailure { epgState = "Programm nicht erreichbar." }
-        }
-        val programmes = epg?.programmes.orEmpty()
-        val current = programmes.indexOfFirst { isRunning(it, now) }.takeIf { it >= 0 }
-        var focusedShow by remember { mutableStateOf<LiveShow?>(null) }
-        val detail = focusedShow?.takeIf { it in programmes } ?: programmes.getOrNull(current ?: 0)
-        val epgState0 = rememberLazyListState()
-        LaunchedEffect(epg) { epgState0.scrollToItem(Math.max(0, (current ?: 0) - 1)) }
-        val currentRequester = remember { FocusRequester() }
+        val selectedState = remember { mutableStateOf<String?>(null) }
+        var selected by selectedState   // nur in Tastenlambdas gelesen, damit ein Fokuswechsel die Liste nicht neu zeichnet
         val scope = rememberCoroutineScope()
         val toggleFavorite = { c: LiveChannel ->
             scope.launch {
@@ -228,9 +211,21 @@ fun LiveScreen() {
             }
             Unit
         }
-        Column(Modifier.fillMaxSize().padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
+        var catPicker by remember { mutableStateOf(false) }
+        var listFocused by remember { mutableStateOf(false) }
+        val hasCategories = all.categories.isNotEmpty() || all.channels.any { it.favorite }
+        // Kategorie aus der Listenmitte wechseln: Menü- oder Blau-Taste öffnet die Auswahl; Zurück springt erst zu den Kategorien, dann hinaus.
+        BackHandler(enabled = catPicker) { catPicker = false }
+        BackHandler(enabled = !catPicker && listFocused && hasCategories) {
+            if (selected != null && shown.indexOfFirst { it.id == selected } > 0) runCatching { categoryRow.requestFocus() } else app.back()
+        }
+        Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
+            if (hasCategories && !catPicker && ev.type == KeyEventType.KeyDown && (ev.key == Key.ProgramBlue || ev.key == Key.Menu)) { catPicker = true; true } else false
+        }.padding(MenuX, 2.4.u, SafeX, 3.u), Arrangement.spacedBy(1.2.u)) {
             Row(Modifier.focusGroup(), Arrangement.spacedBy(1.2.u), Alignment.CenterVertically) {
                 TextInput(text, { text = it }, "Sender suchen", Modifier.width(40.u).remembered("input"))
+                if (hasCategories) Label("Menü/Blau: Kategorie wählen", Modifier.padding(start = .6.u), 1.2f, color = Muted)
                 all.slots?.let { sl -> Label("Anbieter: ${sl.text}", Modifier.padding(start = .6.u), 1.2f, color = if (sl.free > 0) Muted else Color(0xFFF5B942)) }
             }
             if (all.categories.isNotEmpty() || all.channels.any { it.favorite }) LazyRow(Modifier.focusRequester(categoryRow).focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(.8.u)) {
@@ -241,7 +236,7 @@ fun LiveScreen() {
             if (shown.isEmpty()) Label(if (all.channels.isEmpty()) "Noch keine Sender eingerichtet." else if (category == FAVORITES) "Noch keine Favoriten: OK lange drücken auf einem Sender." else "Kein Sender passt.", color = Muted)
             Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.4.u)) {
                 val listState = entry.keep("list") { LazyListState() }
-                LazyColumn(Modifier.weight(1.15f).fillMaxHeight().focusRestorer().onPreviewKeyEvent { ev ->
+                LazyColumn(Modifier.weight(1.15f).fillMaxHeight().onFocusChanged { listFocused = it.hasFocus }.focusRestorer().onPreviewKeyEvent { ev ->
                     val dir = when (ev.key) { Key.ChannelUp, Key.PageUp -> -1; Key.ChannelDown, Key.PageDown -> 1; else -> 0 }
                     if (dir == 0) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyDown && shown.isNotEmpty()) {
@@ -275,6 +270,46 @@ fun LiveScreen() {
                         }
                     }
                 }
+                LiveDetails(shown, selectedState, now)
+            }
+        }
+        if (catPicker) CategoryPicker(listOf<String?>(null, FAVORITES) + all.categories, category) { c ->
+            catPicker = false
+            category = c
+            pageTarget = filterChannels(all, c, text).firstOrNull()?.id
+        }
+        }
+    }
+}
+
+
+/** Programm und Vorschau des markierten Senders. Eigene Funktion, damit ein Fokuswechsel in der Liste nur diesen Teil neu zeichnet und nicht die ganze Senderliste. */
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun RowScope.LiveDetails(shown: List<LiveChannel>, selectedId: State<String?>, now: Double) {
+    val app = LocalApp.current
+    val selected = selectedId.value
+    val channel = shown.find { it.id == selected } ?: shown.firstOrNull()
+        val cache = remember { mutableMapOf<String, Pair<Long, LiveEpg>>() }
+        var epg by remember { mutableStateOf<LiveEpg?>(null) }
+        var epgState by remember { mutableStateOf("") }
+        LaunchedEffect(channel?.id) {
+            val id = channel?.id ?: return@LaunchedEffect
+            val hit = cache[id]?.takeIf { System.currentTimeMillis() - it.first < 60_000 }
+            if (hit != null) { epg = hit.second; epgState = ""; return@LaunchedEffect }
+            epg = null; epgState = "Programm wird geladen …"
+            delay(250)   // beim Durchblättern nicht jeden Sender abfragen
+            runCatching { app.api.liveEpg(id) }
+                .onSuccess { cache[id] = System.currentTimeMillis() to it; epg = it; epgState = if (it.programmes.isEmpty()) "Für diesen Sender gibt es kein Programm." else "" }
+                .onFailure { epgState = "Programm nicht erreichbar." }
+        }
+        val programmes = epg?.programmes.orEmpty()
+        val current = programmes.indexOfFirst { isRunning(it, now) }.takeIf { it >= 0 }
+        var focusedShow by remember { mutableStateOf<LiveShow?>(null) }
+        val detail = focusedShow?.takeIf { it in programmes } ?: programmes.getOrNull(current ?: 0)
+        val epgState0 = rememberLazyListState()
+        LaunchedEffect(epg) { epgState0.scrollToItem(Math.max(0, (current ?: 0) - 1)) }
+        val currentRequester = remember { FocusRequester() }
                 LazyColumn(Modifier.weight(1.2f).fillMaxHeight().focusGroup().focusProperties { enter = { if (current != null) currentRequester else FocusRequester.Default } },
                     epgState0, verticalArrangement = Arrangement.spacedBy(.3.u)) {
                     if (epgState.isNotEmpty()) item("state") { Label(epgState, color = Muted) }
@@ -310,20 +345,31 @@ fun LiveScreen() {
                         if (detail.catchup && detail.stop <= now) Label("Im Archiv: OK spielt die Sendung von vorn (ohne Spulen).", color = Muted)
                     }
                 }
-            }
-        }
-    }
 }
 
 /** Vorschau: Standbild (nur aus einem Strom, der ohnehin läuft, oder das zuletzt gesicherte), sonst Sendungsbild, sonst Senderlogo. */
 @Composable
-private fun LiveShot(channel: LiveChannel, show: LiveShow?) {
+@OptIn(UnstableApi::class)
+private fun LiveShot(channel: LiveChannel, show: LiveShow?, modifier: Modifier = Modifier.fillMaxWidth()) {
     val app = LocalApp.current
     val cache = remember { mutableMapOf<String, Pair<Long, LiveImage?>>() }
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var note by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }   // Standbild stammt aus einem Strom, der ohnehin läuft
+    var video by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf("") }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { video = false }
+    // Live-Bild: erst wenn der Sender 1,5 s markiert bleibt, und nur, wenn er ohnehin läuft oder ein Anbieterplatz frei ist.
+    LaunchedEffect(channel.id) {
+        video = false; blocked = ""
+        delay(1_500)
+        if (running) { video = true; return@LaunchedEffect }
+        val slots = try { runCatching { app.api.live() }.getOrNull()?.also { app.live = it }?.slots } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        if (slots != null && slots.free >= 1) video = true
+        else blocked = if (slots == null) "" else "Live-Bild braucht einen freien Anbieterplatz"
+    }
     LaunchedEffect(channel.id, show?.start) {
-        image = null; note = ""
+        image = null; note = ""; running = false
         delay(300)   // beim Durchblättern nicht jeden Sender abfragen
         // Netzfehler oder zu wenig Speicher dürfen die App nie beenden: dann bleibt das Senderlogo.
         try {
@@ -332,14 +378,19 @@ private fun LiveShot(channel: LiveChannel, show: LiveShow?) {
             val got = preview ?: show?.takeIf { it.hasImage }?.let { app.api.liveProgrammeImage(channel.id, it.start) }
             image = got?.let { withContext(Dispatchers.Default) { decodeImage(it.bytes) } }
             note = if (preview != null) imageAgeText(preview.age) else ""
+            running = preview != null && preview.age < 90
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Throwable) { image = null; note = "" }
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black), Alignment.Center) {
+    var playing by remember(channel.id) { mutableStateOf(false) }
+    Box(modifier.aspectRatio(16f / 9f).background(Color.Black), Alignment.Center) {
         val img = image
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else if (channel.logo != null) AsyncImage(app.api.url(channel.logo), null, Modifier.fillMaxSize().padding(2.u), contentScale = ContentScale.Fit)
-        if (note.isNotEmpty()) Label(note, Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(.8.u, .2.u), 1.2f)
+        if (video) key(channel.id) { LiveVideo(channel.id, { playing = it }, { video = false; blocked = "Live-Bild nicht verfügbar" }) }
+        if (blocked.isNotEmpty() && !playing) Label(blocked, Modifier.align(Alignment.TopStart).background(Color(0xB3000000)).padding(.8.u, .2.u), 1.1f, Muted)
+        if (playing) Label("● Live", Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(.8.u, .2.u), 1.2f)
+        else if (note.isNotEmpty()) Label(note, Modifier.align(Alignment.BottomStart).background(Color(0xB3000000)).padding(.8.u, .2.u), 1.2f)
     }
 }
 
@@ -582,6 +633,12 @@ fun LivePlayerScreen(id: String, catchupStart: Double? = null) {
             }
             Label("Gilt für alle, die diesen Sender gerade sehen.", size = 1.2f, color = Muted)
         }
+        if (bar && catchupStart == null) {
+            val list = (liveList ?: app.live)?.channels.orEmpty()
+            val sel = app.liveOrder.getOrNull(barIndex)?.takeIf { it != id }?.let { cid -> list.find { it.id == cid } }
+            // Live-Bild des markierten Senders über der Leiste (zweiter Strom: nur bei freiem Anbieterplatz).
+            if (sel != null) LiveShot(sel, sel.now, Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = 19.u).width(34.u))
+        }
         if (bar && catchupStart == null) ChannelBar(app.liveOrder, (liveList ?: app.live)?.channels.orEmpty(), id, barIndex, nowSec, choices.size > 1, Modifier.align(Alignment.BottomCenter))
         if (info) InfoPanel(channel, infoShows, infoIndex, nowSec, Modifier.align(Alignment.BottomCenter))
         if (label && !bar && !info) Column(Modifier.align(Alignment.TopStart).padding(SafeX, 3.u)) {
@@ -652,6 +709,72 @@ private fun InfoPanel(channel: LiveChannel?, shows: List<LiveShow>, index: Int, 
                 }
             }
             Label(show.description ?: "Keine Beschreibung.", Modifier.fillMaxWidth(), 1.5f, TextColor, lines = 4)
+        }
+    }
+}
+
+/** Stummes Live-Bild eines Senders. Öffnet den (geteilten) Strom des Senders; beim Verlassen schließt die Verbindung. Kein erneuter Versuch bei Fehlern. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun LiveVideo(id: String, onPlaying: (Boolean) -> Unit, onFail: () -> Unit) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val player = remember {
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app.api.mediaSource(15_000, 30_000)))
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 6_000, 1_000, 1_500).build())
+            .build().apply { volume = 0f }
+    }
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { onPlaying(state == Player.STATE_READY) }
+            override fun onPlayerError(e: PlaybackException) { onPlaying(false); onFail() }
+        }
+        player.addListener(l)
+        player.setMediaItem(MediaItem.Builder().setUri(app.api.liveStream(id)).setMimeType(MimeTypes.VIDEO_MP2T).build())
+        player.playWhenReady = true
+        player.prepare()
+        onDispose { onPlaying(false); player.removeListener(l); player.release() }   // schließt die Verbindung, der Anbieterplatz wird frei
+    }
+    AndroidView({ PlayerView(it).apply {
+        this.player = player
+        useController = false
+        isFocusable = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+    } }, Modifier.fillMaxSize(), onRelease = { it.player = null })
+}
+
+/** Kategorie-Auswahl über der Senderliste (Menü- oder Blau-Taste). */
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CategoryPicker(options: List<String?>, current: String?, onPick: (String?) -> Unit) {
+    val state = rememberLazyListState()
+    val start = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        state.scrollToItem(Math.max(0, options.indexOf(current) - 2))
+        repeat(10) { if (runCatching { start.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xB3000000)).onPreviewKeyEvent { ev ->
+        ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight
+    }, Alignment.Center) {
+        Column(Modifier.width(44.u).background(Color(0xF01D1D21), Corner).padding(1.6.u), Arrangement.spacedBy(.8.u)) {
+            Heading("Kategorie wählen", size = 2f)
+            LazyColumn(Modifier.height(42.u).focusGroup(), state, verticalArrangement = Arrangement.spacedBy(.4.u)) {
+                itemsIndexed(options, { _, c -> c ?: "" }) { i, c ->
+                    var mod = Modifier.fillMaxWidth()
+                    if (c == current) mod = mod.focusRequester(start)
+                    if (i == 0) mod = mod.focusProperties { up = FocusRequester.Cancel }
+                    if (i == options.size - 1) mod = mod.focusProperties { down = FocusRequester.Cancel }
+                    Surface({ onPick(c) }, mod,
+                        shape = ClickableSurfaceDefaults.shape(Corner),
+                        colors = ClickableSurfaceDefaults.colors(SurfaceColor, TextColor, Color.White, Color(0xFF111111)),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+                        Label((if (c == current) "● " else "") + (c ?: "Alle"), Modifier.fillMaxWidth().padding(1.u, .8.u), 1.6f)
+                    }
+                }
+            }
         }
     }
 }

@@ -56,6 +56,7 @@ fun DiscoverScreen() {
     var sure by remember { mutableStateOf(false) }
     val shown = remember { Shown() }
     val focus = remember { FocusRequester() }
+    val entry = com.haesslicherbob.exflix.LocalEntry.current
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
 
@@ -83,9 +84,12 @@ fun DiscoverScreen() {
         restart()
     }
     LaunchedEffect(mode, kind) { if (state != null) restart() }
-    fun answer(a: String) {
+    // Nach dem Abstimmen bleibt der Fokus auf dem gedrückten Knopf (sonst springt er ins Seitenmenü, sobald die Knöpfe kurz verschwinden).
+    fun keepFocus(key: String) { entry.focusKey = key; entry.restoreFocus = true }
+    fun answer(a: String, key: String) {
         if (busy) return
         busy = true
+        keepFocus(key)
         scope.launch {
             try {
                 if (mode == DiscoverMode.Duel) {
@@ -100,6 +104,8 @@ fun DiscoverScreen() {
                     if (a != "skip") state = app.api.tasteAnswer(c.id, a, "swipe")
                 }
                 fill()
+                // Nichts mehr zu zeigen: Fokus auf den Umschalter statt ins Seitenmenü
+                if (duel == null && queue.value.isEmpty()) keepFocus("d-mode")
             } catch (e: ApiError) { toast(e.message ?: "Fehler") }
             busy = false
         }
@@ -130,21 +136,21 @@ fun DiscoverScreen() {
             loading -> Label("Wird geladen …", color = Muted)
             mode == DiscoverMode.Swipe && current != null -> SwipeCard(current)
             mode == DiscoverMode.Duel && duelNow != null -> Row(horizontalArrangement = Arrangement.spacedBy(2.u)) {
-                DuelCard(duelNow.first, "d-pick-a", Modifier.weight(1f)) { answer("a") }
-                DuelCard(duelNow.second, "d-pick-b", Modifier.weight(1f)) { answer("b") }
+                DuelCard(duelNow.first, "d-pick-a", Modifier.weight(1f)) { answer("a","d-pick-a") }
+                DuelCard(duelNow.second, "d-pick-b", Modifier.weight(1f)) { answer("b","d-pick-b") }
             }
             else -> Label(message ?: "Das war alles für den Moment.", color = Muted)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(.9.u), verticalAlignment = Alignment.CenterVertically) {
             if (mode == DiscoverMode.Swipe && current != null) {
-                TvButton("Kein Interesse", Modifier.remembered("d-no"), R.drawable.ic_close) { answer("dislike") }
-                TvButton("Später", Modifier.remembered("d-skip"), R.drawable.ic_next) { answer("skip") }
-                TvButton("Interessiert mich", Modifier.remembered("d-yes"), R.drawable.ic_heart, primary = true) { answer("like") }
-                TvButton("Liebe ich", Modifier.remembered("d-love"), R.drawable.ic_heart) { answer("love") }
+                TvButton("Kein Interesse", Modifier.remembered("d-no"), R.drawable.ic_close) { answer("dislike","d-no") }
+                TvButton("Später", Modifier.remembered("d-skip"), R.drawable.ic_next) { answer("skip","d-skip") }
+                TvButton("Interessiert mich", Modifier.remembered("d-yes"), R.drawable.ic_heart, primary = true) { answer("like","d-yes") }
+                TvButton("Liebe ich", Modifier.remembered("d-love"), R.drawable.ic_heart) { answer("love","d-love") }
                 TvButton("Details", Modifier.remembered("d-open"), R.drawable.ic_info) { app.go(current.screen()) }
             } else if (mode == DiscoverMode.Duel && duelNow != null) {
-                TvButton("Beide gern", Modifier.remembered("d-yes"), R.drawable.ic_heart, primary = true) { answer("both") }
-                TvButton("Keins von beiden", Modifier.remembered("d-none"), R.drawable.ic_close) { answer("none") }
+                TvButton("Beide gern", Modifier.remembered("d-yes"), R.drawable.ic_heart, primary = true) { answer("both","d-yes") }
+                TvButton("Keins von beiden", Modifier.remembered("d-none"), R.drawable.ic_close) { answer("none","d-none") }
                 TvButton("Details links", Modifier.remembered("d-open-a"), R.drawable.ic_info) { app.go(duelNow.first.screen()) }
                 TvButton("Details rechts", Modifier.remembered("d-open-b"), R.drawable.ic_info) { app.go(duelNow.second.screen()) }
             }

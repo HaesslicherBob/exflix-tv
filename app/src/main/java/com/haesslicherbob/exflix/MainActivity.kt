@@ -9,10 +9,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key as composeKey
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -52,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         setContent {
             val context = this
             androidx.compose.runtime.LaunchedEffect(Unit) { holder.app.watchUpdates(context) }
@@ -61,7 +69,10 @@ class MainActivity : ComponentActivity() {
             val widthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.let { maxOf(it.width, it.height) }
             val density = if (isTelevision(this)) base else androidx.compose.ui.unit.Density(designDensity(widthPx, base.density), base.fontScale)
             CompositionLocalProvider(LocalApp provides holder.app, androidx.compose.ui.platform.LocalDensity provides density) {
-                Box(Modifier.fillMaxSize().background(Background)) { Current(holder.app) }
+                Box(Modifier.fillMaxSize().background(Background)) {
+                    Current(holder.app)
+                    CrashNotice()
+                }
             }
         }
     }
@@ -115,3 +126,26 @@ private fun Current(app: App) {
         }
     }
 }
+
+
+/** Zeigt beim Start den Text des letzten Absturzes; OK oder Zurück schließt ihn. */
+@Composable
+private fun CrashNotice() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var text by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(CrashLog.pending(context)) }
+    val shown = text ?: return
+    val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val close = { CrashLog.dismiss(context); text = null }
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xF2000000)).androidx_focus(focus).onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyUp && (it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Back)) { close(); true } else it.key == Key.DirectionCenter
+    }) {
+        androidx.compose.foundation.text.BasicText(
+            "Die App ist abgestürzt (OK = schließen)\n\n" + shown.lines().take(28).joinToString("\n"),
+            Modifier.padding(32.dp),
+            androidx.compose.ui.text.TextStyle(color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp))
+    }
+}
+
+private fun Modifier.androidx_focus(r: androidx.compose.ui.focus.FocusRequester): Modifier =
+    this.then(Modifier.focusRequester(r).focusable())

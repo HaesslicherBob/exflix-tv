@@ -70,8 +70,8 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
     BackHandler(screen == Screen.Home) { if (open) activity?.moveTaskToBack(true) else runCatching { current.requestFocus() } }
 
     Box(Modifier.fillMaxSize()) {
-        content()
-        if (open) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(.18f to Background, .6f to Color.Transparent)))
+        // Das aufgeklappte Menü schiebt den Inhalt zur Seite, statt ihn zu verdecken.
+        Box(Modifier.fillMaxSize().padding(start = width - 6.4.u)) { content() }
         Column(Modifier.width(width).fillMaxHeight().then(if (soft) Modifier.padding(.8.u, 1.6.u).background(if (open) Panel else SurfaceColor.copy(alpha = .7f), RoundedCornerShape(3.u)) else Modifier).background(if (open) SolidColor(Color.Transparent) else if (soft) SolidColor(Color.Transparent) else Brush.horizontalGradient(.75f to Background, 1f to Color.Transparent))
             .onFocusChanged { open = it.hasFocus }
             .focusProperties { onEnter = { runCatching { current.requestFocus() } } }.focusGroup()
@@ -95,7 +95,7 @@ fun MenuFrame(screen: Screen, content: @Composable () -> Unit) {
 private fun Item(text: String, icon: Int, open: Boolean, here: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick, modifier.fillMaxWidth().height(3.8.u).semantics { contentDescription = text },
         shape = ClickableSurfaceDefaults.shape(Pill),
-        colors = ClickableSurfaceDefaults.colors(Color.Transparent, if (here) TextColor else Muted, Color.White, Color(0xFF111111)),
+        colors = ClickableSurfaceDefaults.colors(if (here) Color(0x26FFFFFF) else Color.Transparent, if (here) TextColor else Muted, Color.White, Color(0xFF111111)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
         Row(Modifier.fillMaxSize().padding(start = 1.4.u), Arrangement.spacedBy(1.5.u), Alignment.CenterVertically) {
             Symbol(icon, 1.9.u)

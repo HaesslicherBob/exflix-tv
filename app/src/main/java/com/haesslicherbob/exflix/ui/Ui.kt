@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -213,11 +214,28 @@ fun Surface(onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (()
             scale: ClickableSurfaceScale = androidx.tv.material3.ClickableSurfaceDefaults.scale(),
             border: ClickableSurfaceBorder = androidx.tv.material3.ClickableSurfaceDefaults.border(),
             content: @Composable BoxScope.() -> Unit) {
-    val click by rememberUpdatedState(onClick)
-    val long by rememberUpdatedState(onLongClick)
-    androidx.tv.material3.Surface(onClick, modifier.pointerInput(enabled) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    // Rückmeldung: Klickton + kurzes Eindrücken, damit man sieht und hört, dass OK angekommen ist.
+    val fire = remember(view) { { view.playSoundEffect(android.view.SoundEffectConstants.CLICK) } }
+    val click by rememberUpdatedState { fire(); onClick() }
+    val long by rememberUpdatedState(onLongClick?.let { l -> { fire(); l() } })
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        source.interactions.collect {
+            when (it) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> pressed = true
+                // OK-Tasten sind sehr kurz: die Eindrückung bleibt mindestens 130 ms sichtbar.
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> { kotlinx.coroutines.delay(130); pressed = false }
+            }
+        }
+    }
+    val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.tween(70), label = "Druck")
+    androidx.tv.material3.Surface({ click() }, modifier.graphicsLayer { scaleX = 1f - .06f * press; scaleY = 1f - .06f * press }
+        .pointerInput(enabled) {
         if (enabled) detectTapGestures(onLongPress = { long?.invoke() }, onTap = { click() })
-    }, onLongClick, enabled, shape = shape, colors = colors, scale = scale, border = border, content = content)
+    }, onLongClick?.let { { long?.invoke() } }, enabled, shape = shape, colors = colors, scale = scale, border = border, interactionSource = source, content = content)
 }
 
 // ---- Bausteine ---------------------------------------------------------------

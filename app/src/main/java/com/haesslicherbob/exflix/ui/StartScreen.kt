@@ -87,7 +87,7 @@ fun StartScreen(kind: String?) {
                         onLongClick = { c -> app.go(if (c.type == "series") c.screen() else Screen.Player(c.id, false)) }) { app.go(it.screen()) }
                 }
                 if (kind == null) item("layout") {
-                    CardRow("layout", null, SafeX) { item("layout-button") { TvButton("Startseite anpassen", Modifier.remembered("layout"), R.drawable.ic_filter, small = true) { app.go(Screen.HomeLayout) } } }
+                    CardRow("layout", null) { item("layout-button") { TvButton("Startseite anpassen", Modifier.remembered("layout"), R.drawable.ic_filter, small = true) { app.go(Screen.HomeLayout) } } }
                 }
             }
         }
